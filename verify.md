@@ -59,3 +59,7 @@ btrfs subvolume list /
 ```
 
 
+
+## Next up:
+
+[Detailed instructions](./snapshots-setup.md)

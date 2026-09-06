@@ -35,4 +35,10 @@ cat /mnt/@/etc/fstab
 
 Compression: Optionally, change the compress option to zstd:1 for SSDs or zstd:3 for HDDs, it is set to zlib:3 if not otherwise specified.
 
+```
 sed -i 's/compress/compress=zstd:1/' /mnt/@/etc/fstab
+```
+
+## Next up:
+
+[Detailed instructions](./chroot-grub-setup.md)

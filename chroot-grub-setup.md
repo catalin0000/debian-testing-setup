@@ -41,3 +41,7 @@ Exit the chroot:
 `exit`
 
 
+
+## Next up:
+
+[Detailed instructions](./verify.md)

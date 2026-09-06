@@ -50,3 +50,8 @@ It should print something like the following:
 # ID 259 gen 295 top level 5 path timeshift-btrfs/snapshots/2025-12-10_10-00-00/@
 # ID 260 gen 295 top level 5 path timeshift-btrfs/snapshots/2025-12-10_10-00-00/@home
 ```
+
+
+## Next up:
+
+[Detailed instructions](./snapshots-test.md)

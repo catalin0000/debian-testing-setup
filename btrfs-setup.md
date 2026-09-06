@@ -73,3 +73,6 @@ btrfs subvolume list /mnt
 # ID 258 gen 68 top level 5 path @home
 ```
 
+## Next up:
+
+[Detailed instructions](./fstab-setup.md)

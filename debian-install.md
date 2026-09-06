@@ -14,3 +14,7 @@
 12. Finish the installation (package selection, GRUB installation, etc.).
 
 
+## Next up:
+
+[Detailed instructions](./btrfs-setup.md)
+
