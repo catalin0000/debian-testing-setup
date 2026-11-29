@@ -1,0 +1,84 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 34,
+  "margin-top": 6,
+  "margin-left": 8,
+  "margin-right": 8,
+  "spacing": 6,
+
+  "modules-left": [
+    "sway/mode",
+    "sway/window"
+  ],
+  "modules-right": [
+    "custom/containers",
+    "disk",
+    "cpu",
+    "memory",
+    "pulseaudio",
+    "battery",
+    "tray"
+  ],
+
+  "sway/mode": {
+    "format": " {}"
+  },
+
+  "sway/window": {
+    "max-length": 60,
+    "separate-outputs": true
+  },
+
+  "custom/containers": {
+    "exec": "bash -c 'if command -v incus >/dev/null 2>&1; then n=$(incus list status=running -f csv 2>/dev/null | wc -l); echo \"{\\\"text\\\": \\\" $n\\\", \\\"tooltip\\\": \\\"Running Incus instances: $n\\\", \\\"class\\\": \\\"$([ \"$n\" -gt 0 ] && echo active || echo idle)\\\"}\"; fi'",
+    "return-type": "json",
+    "interval": 10,
+    "on-click": "alacritty -e bash -c 'container ls; read -n1 -r -p \"Press any key...\"'"
+  },
+
+  "disk": {
+    "interval": 30,
+    "path": "/",
+    "format": " {used}/{total} ({percentage_used}%)",
+    "tooltip-format": "Root (/): {free} free of {total}"
+  },
+
+  "cpu": {
+    "format": " {usage}%",
+    "interval": 5
+  },
+
+  "memory": {
+    "format": " {used:0.1f}G",
+    "interval": 5
+  },
+
+  "pulseaudio": {
+    "format": "{icon} {volume}%",
+    "format-muted": " muted",
+    "format-icons": {
+      "default": ["", "", ""]
+    },
+    "on-click": "pavucontrol"
+  },
+
+  "battery": {
+    "interval": 5,
+    "states": {
+      "warning": 30,
+      "critical": 15
+    },
+    "format": "{icon} {capacity}%",
+    "format-charging": " {capacity}% charging",
+    "format-plugged": " {capacity}% plugged",
+    "format-not charging": " {capacity}% plugged",
+    "format-full": " {capacity}% full",
+    "format-icons": ["", "", "", "", ""]
+  },
+
+  "tray": {
+    "icon-size": 16,
+    "spacing": 8
+  }
+}

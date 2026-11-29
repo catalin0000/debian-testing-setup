@@ -1,0 +1,49 @@
+window {
+  background-color: transparent;
+}
+
+box#body {
+  background-color: rgba(30, 30, 46, 0.94);
+  border: 2px solid #89b4fa;
+  border-radius: 14px;
+  padding: 28px 34px;
+  color: #cdd6f4;
+  font-family: "JetBrains Mono", sans-serif;
+  font-size: 13px;
+}
+
+label {
+  color: #cdd6f4;
+}
+
+entry {
+  background-color: #11111b;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  border-radius: 8px;
+  padding: 8px 12px;
+  caret-color: #89b4fa;
+}
+
+entry:focus {
+  border-color: #89b4fa;
+}
+
+combobox button {
+  background-color: #11111b;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  border-radius: 8px;
+}
+
+button#login {
+  background-color: #89b4fa;
+  color: #11111b;
+  border-radius: 8px;
+  padding: 8px 18px;
+  font-weight: bold;
+}
+
+button#login:hover {
+  background-color: #b4befe;
+}

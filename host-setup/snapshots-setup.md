@@ -55,3 +55,69 @@ It should print something like the following:
 ## Next up:
 
 [Detailed instructions](./snapshots-test.md)
+
+---
+
+## Headless setup (CLI only, no GUI)
+
+If you have not installed a desktop environment or window manager yet, you can configure Timeshift and create snapshots directly from the terminal.
+
+### 1. Find the root Btrfs device UUID
+
+```bash
+ROOT_DEV="$(findmnt -n -o SOURCE / | sed 's/\[.*\]//')"
+ROOT_UUID="$(sudo /sbin/blkid -s UUID -o value "$ROOT_DEV")"
+echo "$ROOT_DEV -> $ROOT_UUID"
+```
+
+### 2. Write `/etc/timeshift/timeshift.json`
+
+This enables BTRFS mode, includes `@home`, and applies the recommended retention schedule (Monthly: 2, Weekly: 3, Daily: 5, Hourly: off, Boot: 5):
+
+```bash
+sudo tee /etc/timeshift/timeshift.json >/dev/null <<EOF
+{
+  "backup_device_uuid" : "${ROOT_UUID}",
+  "parent_device_uuid" : "",
+  "do_first_run" : "false",
+  "btrfs_mode" : "true",
+  "include_btrfs_home" : "true",
+  "stop_cron_emails" : "true",
+  "schedule_monthly" : "true",
+  "schedule_weekly" : "true",
+  "schedule_daily" : "true",
+  "schedule_hourly" : "false",
+  "schedule_boot" : "true",
+  "count_monthly" : "2",
+  "count_weekly" : "3",
+  "count_daily" : "5",
+  "count_hourly" : "6",
+  "count_boot" : "5",
+  "snapshot_size" : "0",
+  "snapshot_count" : "0",
+  "exclude" : [],
+  "exclude-apps" : []
+}
+EOF
+```
+
+### 3. Create and verify a manual snapshot
+
+> [!NOTE]
+> Omit `--tags` for an on-demand (`O`) snapshot. On Debian 13's `timeshift` (`v24.06.6`), on-demand is the default when `--tags` is omitted, while passing `--tags O` fails with `Unknown value specified for option --tags (O)`.
+
+```bash
+sudo timeshift --create --comments "Clean Install"
+sudo timeshift --list
+sudo btrfs subvolume list /
+```
+
+### Useful CLI commands
+
+```bash
+# Restore a snapshot from CLI
+sudo timeshift --restore --snapshot '2026-11-29_12-00-00' --skip-grub
+
+# Delete a snapshot from CLI
+sudo timeshift --delete --snapshot '2026-11-29_12-00-00'
+```

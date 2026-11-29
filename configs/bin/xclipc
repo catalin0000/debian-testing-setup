@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Copy stdin (or readable file argument) to the host clipboard.
+if [ -t 0 ] && [ $# -gt 0 ] && [ -r "$1" ]; then
+    exec < "$1"
+fi
+
+if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+    exec wl-copy
+fi
+
+if [ -n "${DISPLAY:-}" ] && command -v xclip >/dev/null 2>&1; then
+    exec xclip -selection clipboard
+fi
+
+# Headless container shell fallback: send OSC 52 to the controlling terminal.
+payload="$(base64 | tr -d '\r\n')"
+if ( : > /dev/tty ) 2>/dev/null; then
+    exec > /dev/tty
+fi
+
+if [ -n "${TMUX:-}" ]; then
+    printf '\033Ptmux;\033\033]52;c;%s\a\033\\' "$payload"
+else
+    printf '\033]52;c;%s\a' "$payload"
+fi

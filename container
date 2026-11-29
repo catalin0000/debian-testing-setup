@@ -1,0 +1,882 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+GOLDEN_CONTAINER="${GOLDEN_CONTAINER:-kali-golden}"
+GOLDEN_VM="${GOLDEN_VM:-kali-golden-vm}"
+STALE_DAYS="${STALE_DAYS:-90}"
+CONTAINER_USER="${CONTAINER_USER:-kali}"
+WORK_ROOT="${WORK_ROOT:-/work}"
+
+die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mWarn:\033[0m %s\n' "$*" >&2; }
+
+incus_cmd() {
+    if incus info </dev/null >/dev/null 2>&1; then
+        incus "$@"
+    else
+        sudo incus "$@"
+    fi
+}
+
+incus_ni() {
+    incus_cmd "$@" </dev/null
+}
+
+usage() {
+    cat <<'EOF'
+Usage: container <command> [args]
+
+Commands:
+  new <name> [--vm] [--bridge] [--no-shell]  Clone CoW instance & open shell
+  [shell] <name> [--root]            Open interactive shell (starts if stopped)
+  gui <name> [cmd...]                Run GUI app via waypipe (default: firefox-esr)
+  gui <name> --permanent|--off|--status  Persistent waypipe session (run GUI apps from shell)
+  bridge <name> on|off               Toggle lan-bridge (creates/removes host br0 on-demand)
+  host-bridge on|off|status          Manually toggle or inspect host br0 bridge
+  start <name>                       Start instance
+  stop <name>                        Stop instance
+  snap <name> [snap-name]            Create Btrfs snapshot
+  restore <name> [snap-name]         Restore snapshot (lists if omitted)
+  rm <name> [-f|--force]             Delete instance
+  ls [--all] [--names]               List instances, network mode, IP, and idle time
+  prune [--days 90] [--dry-run]      Interactive cleanup/archival of stale instances
+  update-golden [--tools <file>]     Update golden image (apt full-upgrade) & refresh 'clean' snap
+  seal-golden [--vm]                 Stop golden image, preserve old 'clean' as 'pre-update', seal new 'clean'
+EOF
+}
+
+as_root() {
+    if [[ $EUID -eq 0 ]]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+detect_wired_nic() {
+    if [[ -n "${BRIDGE_NIC:-}" && -d "/sys/class/net/${BRIDGE_NIC}" ]]; then
+        echo "$BRIDGE_NIC"
+        return 0
+    fi
+    local dev name
+    for dev in /sys/class/net/*; do
+        name="$(basename "$dev")"
+        [[ "$name" == "lo" ]] && continue
+        [[ -d "$dev/wireless" || -d "$dev/bridge" ]] && continue
+        case "$name" in
+            incus*|veth*|virbr*|docker*|tun*|tap*|wg*|br*) continue ;;
+            en*|eth*) echo "$name"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
+host_bridge_up() {
+    if ip link show br0 >/dev/null 2>&1; then
+        return 0
+    fi
+    command -v nmcli >/dev/null 2>&1 || die "nmcli not found; cannot create br0 on-demand."
+    local nic mac old_con
+    nic="$(detect_wired_nic || true)"
+    [[ -n "$nic" ]] || die "No wired Ethernet NIC found for br0 (override with BRIDGE_NIC=<iface>)."
+    mac="$(cat "/sys/class/net/$nic/address")"
+    old_con="$(nmcli -t -f NAME,DEVICE con show --active | awk -F: -v d="$nic" '$2==d {print $1; exit}')"
+
+    info "Bringing up on-demand host bridge br0 on $nic..."
+    as_root nmcli con delete br0 "br0-slave-$nic" >/dev/null 2>&1 || true
+    as_root nmcli con add type bridge ifname br0 con-name br0 \
+        bridge.stp no bridge.mac-address "$mac" ipv4.method auto >/dev/null
+    as_root nmcli con add type bridge-slave ifname "$nic" con-name "br0-slave-$nic" master br0 >/dev/null
+    if [[ -n "$old_con" && "$old_con" != "br0-slave-$nic" ]]; then
+        as_root bash -c "trap '' HUP; nmcli con down '$old_con' >/dev/null 2>&1 || true; nmcli con up 'br0-slave-$nic' >/dev/null && nmcli con up br0 >/dev/null"
+    else
+        as_root bash -c "trap '' HUP; nmcli con up 'br0-slave-$nic' >/dev/null && nmcli con up br0 >/dev/null"
+    fi
+}
+
+host_bridge_down() {
+    if ! ip link show br0 >/dev/null 2>&1 && ! nmcli -t -f NAME con show 2>/dev/null | grep -qx br0; then
+        return 0
+    fi
+    command -v nmcli >/dev/null 2>&1 || die "nmcli not found; cannot remove br0."
+    local nic mac plain_con
+    nic="$(detect_wired_nic || true)"
+
+    info "Tearing down host bridge br0 (restoring normal Ethernet)..."
+    as_root nmcli con down br0 >/dev/null 2>&1 || true
+    if [[ -n "$nic" ]]; then
+        as_root nmcli con down "br0-slave-$nic" >/dev/null 2>&1 || true
+        as_root nmcli con delete "br0-slave-$nic" >/dev/null 2>&1 || true
+    fi
+    as_root nmcli con delete br0 >/dev/null 2>&1 || true
+
+    if [[ -n "$nic" ]]; then
+        plain_con="$(nmcli -t -f NAME,TYPE con show | awk -F: '$2=="802-3-ethernet" && $1 !~ /^br0-slave-/ {print $1; exit}')"
+        if [[ -z "$plain_con" ]]; then
+            mac="$(cat "/sys/class/net/$nic/address")"
+            plain_con="wired-$nic"
+            as_root nmcli con add type ethernet ifname "$nic" con-name "$plain_con" \
+                ethernet.cloned-mac-address "$mac" ipv4.method auto >/dev/null
+        fi
+        as_root nmcli con up "$plain_con" >/dev/null 2>&1 || true
+    fi
+}
+
+any_bridged_instances() {
+    incus_ni list --format json | jq -e '[.[] | select((.profiles // []) | index("lan-bridge"))] | length > 0' >/dev/null 2>&1
+}
+
+cmd_host_bridge() {
+    local action="${1:-status}"
+    case "$action" in
+        on)     host_bridge_up ;;
+        off)
+            if any_bridged_instances; then
+                warn "Some instances still have 'lan-bridge' attached; tearing down br0 anyway."
+            fi
+            host_bridge_down
+            ;;
+        status)
+            if ip link show br0 >/dev/null 2>&1; then
+                ip -br addr show br0
+            else
+                echo "br0: down (host not bridged)"
+            fi
+            ;;
+        *) die "Usage: container host-bridge on|off|status" ;;
+    esac
+}
+
+ensure_running() {
+    local name="$1"
+    local status
+    status="$(incus_ni list "^${name}$" -f csv -c s)"
+    [[ -n "$status" ]] || die "Instance '$name' does not exist."
+    if [[ "$status" != "RUNNING" ]]; then
+        info "Starting $name..."
+        incus_ni start "$name"
+        sleep 1
+    fi
+}
+
+attach_work_dir() {
+    local name="$1" use_vm="${2:-0}"
+    local work_dir="${WORK_ROOT}/${name}"
+    if [[ ! -d "$WORK_ROOT" ]]; then
+        as_root mkdir -p "$WORK_ROOT"
+        as_root chown "$(id -u):$(id -g)" "$WORK_ROOT"
+        as_root chmod 0755 "$WORK_ROOT"
+    fi
+    if [[ ! -d "$work_dir" ]]; then
+        mkdir -p "$work_dir" 2>/dev/null || {
+            as_root mkdir -p "$work_dir"
+            as_root chown "$(id -u):$(id -g)" "$work_dir"
+        }
+    fi
+    local shift_opt=()
+    [[ "$use_vm" -eq 0 ]] && shift_opt=("shift=true")
+
+    if ! incus_ni config device show "$name" 2>/dev/null | grep -q '^work-kali:'; then
+        incus_ni config device add "$name" work-kali disk \
+            source="$work_dir" "path=/home/${CONTAINER_USER}/${name}" "${shift_opt[@]}" >/dev/null
+    fi
+    if ! incus_ni config device show "$name" 2>/dev/null | grep -q '^work-root:'; then
+        incus_ni config device add "$name" work-root disk \
+            source="$work_dir" "path=/root/${name}" "${shift_opt[@]}" >/dev/null
+    fi
+}
+
+cmd_new() {
+    local name="" use_vm=0 use_bridge=0 no_shell=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --vm) use_vm=1 ;;
+            --bridge) use_bridge=1 ;;
+            --no-shell) no_shell=1 ;;
+            -*) die "Unknown flag: $1" ;;
+            *) [[ -z "$name" ]] && name="$1" || die "Unexpected argument: $1" ;;
+        esac
+        shift
+    done
+    [[ -n "$name" ]] || die "Usage: container new <name> [--vm] [--bridge] [--no-shell]"
+
+    if incus_ni info "$name" >/dev/null 2>&1; then
+        die "Instance '$name' already exists."
+    fi
+
+    local profiles=("-p" "default")
+    if [[ "$use_bridge" -eq 1 ]]; then
+        host_bridge_up
+        profiles+=("-p" "lan-bridge")
+    fi
+
+    if [[ "$use_vm" -eq 1 ]]; then
+        [[ -e /dev/kvm ]] || warn "/dev/kvm not found; VM boot requires KVM hardware virtualization."
+        if incus_ni info "$GOLDEN_VM" >/dev/null 2>&1; then
+            info "Cloning VM $name from $GOLDEN_VM..."
+            incus_ni copy "$GOLDEN_VM" "$name" "${profiles[@]}"
+        else
+            info "Launching fresh VM $name from images:debian/13 (--vm)..."
+            incus_ni init images:debian/13 "$name" --vm "${profiles[@]}" -c limits.cpu=4 -c limits.memory=4GiB
+        fi
+    else
+        incus_ni info "$GOLDEN_CONTAINER" >/dev/null 2>&1 || die "Golden image '$GOLDEN_CONTAINER' not found. Run setup-incus.sh first."
+        local src="$GOLDEN_CONTAINER"
+        if incus_ni snapshot list "$GOLDEN_CONTAINER" -f csv -c n 2>/dev/null | grep -qx "clean"; then
+            src="$GOLDEN_CONTAINER/clean"
+        fi
+        info "CoW cloning $name from $src..."
+        incus_ni copy "$src" "$name" "${profiles[@]}"
+    fi
+
+    attach_work_dir "$name" "$use_vm"
+    incus_ni start "$name"
+    info "$name is running ($( [[ "$use_bridge" -eq 1 ]] && echo "lan-bridge" || echo "NAT" ); workspace: ${WORK_ROOT}/${name})."
+    if [[ "$no_shell" -eq 0 ]]; then
+        if [[ "$use_vm" -eq 1 ]]; then
+            info "Waiting for VM agent..."
+            for _ in $(seq 1 20); do
+                incus_ni exec "$name" -- true 2>/dev/null && break
+                sleep 1
+            done
+        fi
+        cmd_shell "$name"
+    fi
+}
+
+cmd_shell() {
+    local name="" as_root=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --root) as_root=1 ;;
+            -*) die "Unknown flag: $1" ;;
+            *) [[ -z "$name" ]] && name="$1" || die "Unexpected argument: $1" ;;
+        esac
+        shift
+    done
+    [[ -n "$name" ]] || die "Usage: container shell <name> [--root]"
+
+    ensure_running "$name"
+    if [[ "$as_root" -eq 1 ]]; then
+        incus_cmd exec "$name" -- bash -l
+    else
+        if incus_ni exec "$name" -- id "$CONTAINER_USER" >/dev/null 2>&1; then
+            local shell_bin="/bin/bash"
+            if incus_ni exec "$name" -- test -x /bin/zsh; then
+                shell_bin="/bin/zsh"
+            fi
+            incus_cmd exec "$name" -- su - "$CONTAINER_USER" -s "$shell_bin"
+        else
+            incus_cmd exec "$name" -- bash -l
+        fi
+    fi
+}
+
+_GUI_NAME=""
+_GUI_DEV=""
+_GUI_SOCK_DIR=""
+_GUI_WP_PID=""
+
+cleanup_gui() {
+    if [[ -n "$_GUI_WP_PID" ]]; then
+        kill "$_GUI_WP_PID" 2>/dev/null || true
+        wait "$_GUI_WP_PID" 2>/dev/null || true
+        _GUI_WP_PID=""
+    fi
+    if [[ -n "$_GUI_NAME" && -n "$_GUI_DEV" ]]; then
+        incus_ni config device remove "$_GUI_NAME" "$_GUI_DEV" >/dev/null 2>&1 || true
+        _GUI_NAME=""
+        _GUI_DEV=""
+    fi
+    if [[ -n "$_GUI_SOCK_DIR" ]]; then
+        rm -rf "$_GUI_SOCK_DIR"
+        _GUI_SOCK_DIR=""
+    fi
+    trap - EXIT
+}
+
+gui_perm_cleanup() {
+    local name="$1"
+    local rt="${XDG_RUNTIME_DIR:-/tmp}"
+    local pid_file="${rt}/waypipe-perm-${name}.pid"
+    local sock_path="${rt}/waypipe-perm-${name}.sock"
+
+    if incus_ni info "$name" >/dev/null 2>&1 && [[ "$(incus_ni list "^${name}$" -f csv -c s)" == "RUNNING" ]]; then
+        incus_ni exec "$name" -- bash -c '
+            [ -f /tmp/waypipe-perm.pid ] && kill "$(cat /tmp/waypipe-perm.pid)" 2>/dev/null || true
+            [ -f /tmp/waypipe-perm-xw.pid ] && kill "$(cat /tmp/waypipe-perm-xw.pid)" 2>/dev/null || true
+            rm -f /tmp/gui-env /tmp/waypipe-perm.pid /tmp/waypipe-perm-xw.pid
+        ' >/dev/null 2>&1 || true
+    fi
+    if incus_ni info "$name" >/dev/null 2>&1 && incus_ni config device show "$name" 2>/dev/null | grep -q '^waypipe-perm:'; then
+        incus_ni config device remove "$name" waypipe-perm >/dev/null 2>&1 || true
+    fi
+    if [[ -f "$pid_file" ]]; then
+        kill "$(cat "$pid_file")" 2>/dev/null || true
+        rm -f "$pid_file"
+    fi
+    rm -f "$sock_path"
+}
+
+gui_prepare_instance() {
+    local name="$1"
+    [[ -n "${WAYLAND_DISPLAY:-}" ]] || die "WAYLAND_DISPLAY is not set. Run from a Sway/Wayland session."
+    command -v waypipe >/dev/null 2>&1 || die "waypipe not installed on host."
+
+    if ! incus_ni config show "$name" | grep -q "gui-wayland"; then
+        info "Attaching gui-wayland profile to $name..."
+        incus_ni profile add "$name" gui-wayland || true
+        if [[ "$(incus_ni list "^${name}$" -f csv -c s)" == "RUNNING" ]]; then
+            incus_ni restart "$name"
+        fi
+    fi
+
+    ensure_running "$name"
+}
+
+gui_ensure_rc_hook() {
+    local name="$1"
+    incus_ni exec "$name" -- bash -c '
+        cat <<'\''GEOF'\'' > /etc/profile.d/gui-env.sh
+if [ -r /tmp/gui-env ] && [ -S /tmp/waypipe-perm.sock ]; then
+    . /tmp/gui-env
+fi
+GEOF
+        chmod 0644 /etc/profile.d/gui-env.sh
+        if [ -x /usr/bin/firefox-esr ] && [ ! -e /usr/bin/firefox ] && [ ! -e /usr/local/bin/firefox ]; then
+            ln -s /usr/bin/firefox-esr /usr/local/bin/firefox
+        fi
+        for rc in /etc/bash.bashrc /etc/skel/.bashrc /home/kali/.bashrc /root/.bashrc; do
+            [ -f "$rc" ] || continue
+            grep -q "gui-env.sh" "$rc" || echo "[ -r /etc/profile.d/gui-env.sh ] && . /etc/profile.d/gui-env.sh" >> "$rc"
+        done
+    ' >/dev/null
+}
+
+gui_waypipe_gpu_flags() {
+    local name="$1"
+    shift
+    local uid_gid=("$@")
+    if [[ -e /dev/dri/renderD128 ]] && incus_ni exec "$name" "${uid_gid[@]}" -- bash -c \
+        '[ -r /dev/dri/renderD128 ] && [ -w /dev/dri/renderD128 ] && compgen -G "/usr/share/vulkan/icd.d/*.json" >/dev/null' 2>/dev/null; then
+        return 0
+    fi
+    printf '%s\n' "--no-gpu"
+}
+
+gui_perm_on() {
+    local name="$1"
+    gui_prepare_instance "$name"
+    gui_perm_cleanup "$name"
+    gui_ensure_rc_hook "$name"
+
+    local rt="${XDG_RUNTIME_DIR:-/tmp}"
+    local sock_path="${rt}/waypipe-perm-${name}.sock"
+    local pid_file="${rt}/waypipe-perm-${name}.pid"
+    local run_user uid_gid=() uid_opt=() wp_gpu=()
+
+    if incus_ni exec "$name" -- id "$CONTAINER_USER" >/dev/null 2>&1; then
+        run_user="$CONTAINER_USER"
+        uid_gid=("--user" "1000" "--group" "1000" "--env" "HOME=/home/${CONTAINER_USER}")
+        uid_opt=("uid=1000" "gid=1000" "mode=0660")
+    else
+        run_user="root"
+        uid_gid=("--env" "HOME=/root")
+    fi
+    mapfile -t wp_gpu < <(gui_waypipe_gpu_flags "$name" "${uid_gid[@]}")
+
+    incus_ni config device add "$name" waypipe-perm proxy \
+        "bind=instance" \
+        "listen=unix:/tmp/waypipe-perm.sock" \
+        "connect=unix:${sock_path}" \
+        "${uid_opt[@]}" >/dev/null
+
+    setsid waypipe -c none "${wp_gpu[@]}" -s "$sock_path" client </dev/null >"/tmp/waypipe-perm-${name}.log" 2>&1 &
+    local wp_pid=$!
+    echo "$wp_pid" > "$pid_file"
+
+    for _ in $(seq 1 30); do
+        [[ -S "$sock_path" ]] && break
+        sleep 0.1
+    done
+    for _ in $(seq 1 30); do
+        incus_ni exec "$name" -- test -S /tmp/waypipe-perm.sock 2>/dev/null && break
+        sleep 0.1
+    done
+
+    # Start detached persistent waypipe server + rootless Xwayland inside container
+    incus_ni exec "$name" "${uid_gid[@]}" \
+        --env XDG_RUNTIME_DIR=/tmp \
+        --env _JAVA_AWT_WM_NONREPARENTING=1 \
+        --env MOZ_ENABLE_WAYLAND=1 \
+        -- bash -c '
+            setsid waypipe -c none '"${wp_gpu[*]}"' -s /tmp/waypipe-perm.sock server -- bash -c '\''
+                echo $$ > /tmp/waypipe-perm.pid
+                DISP=""
+                if command -v Xwayland >/dev/null 2>&1; then
+                    for d in 95 96 97 98 99; do
+                        if [ ! -e "/tmp/.X11-unix/X${d}" ]; then
+                            Xwayland ":${d}" -rootless -noreset >/dev/null 2>&1 &
+                            echo $! > /tmp/waypipe-perm-xw.pid
+                            DISP=":${d}"
+                            break
+                        fi
+                    done
+                fi
+                cat <<ENV > /tmp/gui-env
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY}"
+export DISPLAY="${DISP}"
+export XDG_RUNTIME_DIR="/tmp"
+export _JAVA_AWT_WM_NONREPARENTING=1
+export MOZ_ENABLE_WAYLAND=1
+ENV
+                chmod 0644 /tmp/gui-env
+                trap "rm -f /tmp/gui-env /tmp/waypipe-perm.pid /tmp/waypipe-perm-xw.pid" EXIT
+                while true; do sleep 3600; done
+            '\'' </dev/null >/tmp/waypipe-perm-server.log 2>&1 &
+        '
+
+    for _ in $(seq 1 40); do
+        incus_ni exec "$name" -- test -s /tmp/gui-env 2>/dev/null && break
+        sleep 0.1
+    done
+
+    incus_ni exec "$name" -- test -s /tmp/gui-env 2>/dev/null || die "Failed to start persistent waypipe session inside $name."
+    info "Persistent GUI active for '$name'. Run 'container $name' and launch GUI apps (e.g. 'firefox-esr &' or 'burpsuite &')."
+    info "In an already-open shell, run: . /tmp/gui-env"
+}
+
+gui_perm_status() {
+    local name="$1"
+    local rt="${XDG_RUNTIME_DIR:-/tmp}"
+    local pid_file="${rt}/waypipe-perm-${name}.pid"
+    if [[ -f "$pid_file" ]] && kill -0 "$(cat "$pid_file")" 2>/dev/null && \
+       incus_ni exec "$name" -- test -s /tmp/gui-env 2>/dev/null; then
+        echo "Persistent GUI for '$name': ACTIVE (host pid $(cat "$pid_file"))"
+        incus_ni exec "$name" -- cat /tmp/gui-env
+    else
+        echo "Persistent GUI for '$name': INACTIVE"
+    fi
+}
+
+cmd_gui() {
+    local name="${1:-}"
+    [[ -n "$name" ]] || die "Usage: container gui <name> [--permanent|--off|--status|cmd...]"
+    shift
+
+    case "${1:-}" in
+        --permanent|on)  gui_perm_on "$name"; return 0 ;;
+        --off|off)       gui_perm_cleanup "$name"; info "Persistent GUI disabled for '$name'."; return 0 ;;
+        --status|status) gui_perm_status "$name"; return 0 ;;
+    esac
+
+    local app_cmd=("$@")
+    if [[ ${#app_cmd[@]} -eq 0 ]]; then
+        app_cmd=("firefox-esr")
+    fi
+
+    gui_prepare_instance "$name"
+
+    local sock_dir sock_name run_user uid_gid=()
+    sock_dir="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/waypipe-${name}.XXXXXX")"
+    sock_name="waypipe.sock"
+
+    if incus_ni exec "$name" -- id "$CONTAINER_USER" >/dev/null 2>&1; then
+        run_user="$CONTAINER_USER"
+        uid_gid=("--user" "1000" "--group" "1000" "--env" "HOME=/home/${CONTAINER_USER}")
+    else
+        run_user="root"
+        uid_gid=("--env" "HOME=/root")
+    fi
+
+    info "Launching '${app_cmd[*]}' inside $name via waypipe..."
+
+    local waypipe_dev="waypipe-sock-$$"
+    local uid_opt=() wp_gpu=()
+    if [[ "$run_user" != "root" ]]; then
+        uid_opt=("uid=1000" "gid=1000" "mode=0660")
+    fi
+    mapfile -t wp_gpu < <(gui_waypipe_gpu_flags "$name" "${uid_gid[@]}")
+
+    _GUI_NAME="$name"
+    _GUI_DEV="$waypipe_dev"
+    _GUI_SOCK_DIR="$sock_dir"
+    trap cleanup_gui EXIT
+
+    incus_ni config device add "$name" "$waypipe_dev" proxy \
+        "bind=instance" \
+        "listen=unix:/tmp/${waypipe_dev}.sock" \
+        "connect=unix:${sock_dir}/${sock_name}" \
+        "${uid_opt[@]}" >/dev/null
+
+    waypipe -c none "${wp_gpu[@]}" -s "${sock_dir}/${sock_name}" client &
+    _GUI_WP_PID=$!
+    for _ in $(seq 1 30); do
+        [[ -S "${sock_dir}/${sock_name}" ]] && break
+        sleep 0.1
+    done
+    for _ in $(seq 1 30); do
+        incus_ni exec "$name" -- test -S "/tmp/${waypipe_dev}.sock" 2>/dev/null && break
+        sleep 0.1
+    done
+
+    # Run inside waypipe server; start a rootless Xwayland so Java/Burp and X11 apps also work seamlessly
+    incus_ni exec "$name" "${uid_gid[@]}" \
+        --env XDG_RUNTIME_DIR=/tmp \
+        --env _JAVA_AWT_WM_NONREPARENTING=1 \
+        --env MOZ_ENABLE_WAYLAND=1 \
+        -- waypipe -c none "${wp_gpu[@]}" -s "/tmp/${waypipe_dev}.sock" server -- bash -c '
+            XW_PID=""
+            if command -v Xwayland >/dev/null 2>&1 && [ -z "${DISPLAY:-}" ]; then
+                for d in 95 96 97 98 99; do
+                    if [ ! -e "/tmp/.X11-unix/X${d}" ]; then
+                        Xwayland ":${d}" -rootless -noreset >/dev/null 2>&1 &
+                        XW_PID=$!
+                        export DISPLAY=":${d}"
+                        sleep 0.3
+                        break
+                    fi
+                done
+            fi
+            cleanup() { [ -n "$XW_PID" ] && kill "$XW_PID" 2>/dev/null || true; }
+            trap cleanup EXIT
+            "$@"
+        ' _ "${app_cmd[@]}" || true
+
+    cleanup_gui
+}
+
+cmd_bridge() {
+    local name="${1:-}" mode="${2:-}"
+    [[ -n "$name" && ( "$mode" == "on" || "$mode" == "off" ) ]] || die "Usage: container bridge <name> on|off"
+    incus_ni info "$name" >/dev/null 2>&1 || die "Instance '$name' does not exist."
+
+    local has_bridge=0
+    if incus_ni config show "$name" | grep -qE '^\s*-\s*lan-bridge\s*$'; then
+        has_bridge=1
+    fi
+
+    if [[ "$mode" == "on" ]]; then
+        host_bridge_up
+        if [[ "$has_bridge" -eq 0 ]]; then
+            incus_ni profile add "$name" lan-bridge
+        fi
+        info "Enabled lan-bridge (br0) on $name."
+    else
+        if [[ "$has_bridge" -eq 1 ]]; then
+            incus_ni profile remove "$name" lan-bridge
+        fi
+        info "Disabled lan-bridge on $name (reverted to incusbr0 NAT)."
+    fi
+
+    if [[ "$(incus_ni list "^${name}$" -f csv -c s)" == "RUNNING" ]]; then
+        info "Renewing guest NIC lease inside $name..."
+        incus_ni exec "$name" -- bash -c 'iface=$(ls /sys/class/net | grep -vx lo | head -n1); [ -n "$iface" ] && ip link set "$iface" down && ip link set "$iface" up; dhclient -r "$iface" 2>/dev/null || true; dhclient "$iface" 2>/dev/null || systemctl restart systemd-networkd 2>/dev/null || true' || true
+    fi
+
+    if [[ "$mode" == "off" ]] && ! any_bridged_instances; then
+        host_bridge_down
+    fi
+}
+
+cmd_snap() {
+    local name="${1:-}" snap="${2:-snap-$(date +%Y%m%d-%H%M%S)}"
+    [[ -n "$name" ]] || die "Usage: container snap <name> [snap-name]"
+    incus_ni snapshot create "$name" "$snap"
+    info "Created snapshot '$name/$snap'."
+}
+
+cmd_restore() {
+    local name="${1:-}" snap="${2:-}"
+    [[ -n "$name" ]] || die "Usage: container restore <name> [snap-name]"
+    if [[ -z "$snap" ]]; then
+        info "Available snapshots for $name:"
+        incus_ni snapshot list "$name"
+        return 0
+    fi
+    incus_ni snapshot restore "$name" "$snap"
+    info "Restored '$name' to snapshot '$snap'."
+}
+
+cmd_rm() {
+    local name="" force=0 purge_work=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -f|--force) force=1 ;;
+            --purge-work) purge_work=1 ;;
+            -*) die "Unknown flag: $1" ;;
+            *) [[ -z "$name" ]] && name="$1" || die "Unexpected argument: $1" ;;
+        esac
+        shift
+    done
+    [[ -n "$name" ]] || die "Usage: container rm <name> [-f|--force] [--purge-work]"
+    [[ "$name" != "$GOLDEN_CONTAINER" && "$name" != "$GOLDEN_VM" ]] || [[ "$force" -eq 1 ]] || \
+        die "Refusing to delete golden image '$name' without --force."
+
+    if [[ "$force" -eq 0 ]]; then
+        read -r -p "Delete instance '$name' and all its snapshots? [y/N] " ans
+        [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; return 0; }
+    fi
+    gui_perm_cleanup "$name"
+    incus_ni delete -f "$name"
+    info "Deleted '$name'."
+    if [[ -d "${WORK_ROOT}/${name}" ]]; then
+        if [[ "$purge_work" -eq 1 ]]; then
+            rm -rf "${WORK_ROOT}/${name}" 2>/dev/null || as_root rm -rf "${WORK_ROOT}/${name}"
+            info "Purged host workspace '${WORK_ROOT}/${name}'."
+        else
+            info "Host workspace preserved at '${WORK_ROOT}/${name}' (pass --purge-work to delete)."
+        fi
+    fi
+    if ! any_bridged_instances; then
+        host_bridge_down
+    fi
+}
+
+# Return last-active epoch as max(created_at, last_used_at, /work/<name> shell history mtime).
+instance_last_active_epoch() {
+    local name="$1" created="$2" last_used="$3" now_epoch="$4"
+    local best=0 c_ep lu_ep f m_ep
+
+    c_ep="$(date -d "$created" +%s 2>/dev/null || echo "$now_epoch")"
+    best="$c_ep"
+
+    if [[ -n "$last_used" && "$last_used" != "0001-"* ]]; then
+        lu_ep="$(date -d "$last_used" +%s 2>/dev/null || echo 0)"
+        [[ "$lu_ep" -gt "$best" ]] && best="$lu_ep"
+    fi
+
+    shopt -s nullglob
+    for f in "${WORK_ROOT}/${name}/history_"*.log "${WORK_ROOT}/${name}/.bash_history"*; do
+        m_ep="$(stat -c '%Y' "$f" 2>/dev/null || echo 0)"
+        [[ "$m_ep" -gt "$best" ]] && best="$m_ep"
+    done
+    shopt -u nullglob
+
+    echo "$best"
+}
+
+cmd_ls() {
+    local show_all=0 names_only=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --all) show_all=1 ;;
+            --names) names_only=1 ;;
+            *) die "Unknown flag: $1" ;;
+        esac
+        shift
+    done
+
+    local json
+    json="$(incus_ni list --format json)"
+
+    if [[ "$names_only" -eq 1 ]]; then
+        echo "$json" | jq -r --arg g1 "$GOLDEN_CONTAINER" --arg g2 "$GOLDEN_VM" --argjson all "$show_all" \
+            '.[] | select($all == 1 or (.name != $g1 and .name != $g2)) | .name'
+        return 0
+    fi
+
+    local now_epoch
+    now_epoch="$(date +%s)"
+
+    printf '%-20s %-10s %-10s %-12s %-18s %-12s\n' "NAME" "TYPE" "STATUS" "NETWORK" "IP" "IDLE"
+    echo "$json" | jq -r --arg g1 "$GOLDEN_CONTAINER" --arg g2 "$GOLDEN_VM" --argjson all "$show_all" '
+        .[]
+        | select($all == 1 or (.name != $g1 and .name != $g2))
+        | [
+            .name,
+            .type,
+            .status,
+            (if ((.profiles // []) | index("lan-bridge")) then "BRIDGE(br0)" else "NAT" end),
+            ((.state.network // {} | to_entries | map(select(.key != "lo") | .value.addresses // []) | add // [] | map(select(.family=="inet") | .address) | .[0]) // "-"),
+            .created_at,
+            (.last_used_at // "")
+          ]
+        | @tsv
+    ' | while IFS=$'\t' read -r name type status net ip created last_used; do
+        local last_ep idle_days idle_str
+        last_ep="$(instance_last_active_epoch "$name" "$created" "$last_used" "$now_epoch")"
+        idle_days=$(( (now_epoch - last_ep) / 86400 ))
+        if [[ "$idle_days" -ge "$STALE_DAYS" ]]; then
+            idle_str="${idle_days}d [>=${STALE_DAYS}d]"
+        else
+            idle_str="${idle_days}d"
+        fi
+        printf '%-20s %-10s %-10s %-12s %-18s %-12s\n' "$name" "$type" "$status" "$net" "$ip" "$idle_str"
+    done
+}
+
+cmd_prune() {
+    local days="$STALE_DAYS" dry_run=0 archive_dir="${HOME}/container-archives"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --days) days="${2:-}"; shift ;;
+            --dry-run) dry_run=1 ;;
+            --archive-dir) archive_dir="${2:-}"; shift ;;
+            *) die "Unknown flag: $1" ;;
+        esac
+        shift
+    done
+
+    local json now_epoch found=0 deleted=0
+    json="$(incus_ni list --format json)"
+    now_epoch="$(date +%s)"
+
+    mapfile -t candidates < <(echo "$json" | jq -r --arg g1 "$GOLDEN_CONTAINER" --arg g2 "$GOLDEN_VM" '
+        .[] | select(.name != $g1 and .name != $g2) | "\(.name)\t\(.status)\t\(.created_at)\t\(.last_used_at // "")"
+    ')
+
+    for entry in "${candidates[@]}"; do
+        IFS=$'\t' read -r name status created last_used <<<"$entry"
+        local last_ep idle_days last_fmt
+        last_ep="$(instance_last_active_epoch "$name" "$created" "$last_used" "$now_epoch")"
+        idle_days=$(( (now_epoch - last_ep) / 86400 ))
+        [[ "$idle_days" -ge "$days" ]] || continue
+        found=1
+        last_fmt="$(date -d "@$last_ep" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$created")"
+        echo "Instance: $name | Status: $status | Idle: ${idle_days}d (last active $last_fmt, created ${created%%T*})"
+        if [[ "$dry_run" -eq 1 ]]; then
+            echo "  [dry-run] Would prompt to archive/delete/stop."
+            continue
+        fi
+        read -r -p "  Action: [a]rchive+delete, [d]elete, [s]top, [k]eep? " choice
+        case "$choice" in
+            a|A)
+                mkdir -p "$archive_dir"
+                local out="${archive_dir}/${name}-$(date +%Y%m%d).tar.zst"
+                gui_perm_cleanup "$name"
+                [[ "$status" != "RUNNING" ]] || incus_ni stop "$name"
+                info "Exporting $name to $out..."
+                incus_ni export "$name" "$out" --compression zstd
+                incus_ni delete "$name"
+                deleted=1
+                info "Archived and deleted $name."
+                ;;
+            d|D)
+                gui_perm_cleanup "$name"
+                incus_ni delete -f "$name"
+                deleted=1
+                info "Deleted $name."
+                ;;
+            s|S)
+                [[ "$status" != "RUNNING" ]] || incus_ni stop "$name"
+                info "Stopped $name."
+                ;;
+            *)
+                info "Kept $name."
+                ;;
+        esac
+    done
+
+    if [[ "$deleted" -eq 1 ]] && ! any_bridged_instances; then
+        host_bridge_down
+    fi
+
+    if [[ "$found" -eq 0 ]]; then
+        info "No instances idle for ${days}+ days."
+    fi
+}
+
+seal_golden_instance() {
+    local target="$1"
+    if [[ "$(incus_ni list "^${target}$" -f csv -c s)" == "RUNNING" ]]; then
+        info "Stopping $target..."
+        incus_ni stop "$target"
+    fi
+    if incus_ni snapshot list "$target" -f csv -c n 2>/dev/null | grep -qx "clean"; then
+        if incus_ni snapshot list "$target" -f csv -c n 2>/dev/null | grep -qx "pre-update"; then
+            incus_ni snapshot delete "$target" pre-update
+        fi
+        incus_ni snapshot rename "$target" clean pre-update
+        info "Preserved previous baseline as '$target/pre-update'."
+    fi
+    incus_ni snapshot create "$target" clean
+    info "Sealed '$target/clean' (rollback: 'container restore $target pre-update')."
+}
+
+cmd_seal_golden() {
+    local target="$GOLDEN_CONTAINER"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --vm) target="$GOLDEN_VM" ;;
+            *) die "Usage: container seal-golden [--vm]" ;;
+        esac
+        shift
+    done
+    incus_ni info "$target" >/dev/null 2>&1 || die "Golden image '$target' not found."
+    seal_golden_instance "$target"
+}
+
+cmd_update_golden() {
+    local target="$GOLDEN_CONTAINER" tools_file=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --vm) target="$GOLDEN_VM" ;;
+            --tools) tools_file="${2:-}"; [[ -f "$tools_file" ]] || die "Tools file not found: $tools_file"; shift ;;
+            *) die "Usage: container update-golden [--vm] [--tools <tools.txt>]" ;;
+        esac
+        shift
+    done
+
+    incus_ni info "$target" >/dev/null 2>&1 || die "Golden image '$target' not found."
+    if [[ "$(incus_ni list "^${target}$" -f csv -c s)" != "RUNNING" ]]; then
+        info "Starting $target for updates..."
+        incus_ni start "$target"
+    fi
+    for _ in $(seq 1 30); do
+        if incus_ni exec "$target" -- getent hosts http.kali.org >/dev/null 2>&1; then
+            break
+        fi
+        sleep 2
+    done
+
+    local extra_pkgs=()
+    if [[ -n "$tools_file" ]]; then
+        mapfile -t extra_pkgs < <(grep -vE '^\s*(#|$)' "$tools_file")
+        info "Syncing ${#extra_pkgs[@]} packages from $tools_file..."
+    fi
+
+    incus_ni exec "$target" -- bash -ceu "
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -o Acquire::http::Pipeline-Depth=0 -o Acquire::Retries=3
+        apt-get full-upgrade -y -o Acquire::http::Pipeline-Depth=0 -o Acquire::Retries=3
+        ${extra_pkgs:+apt-get install -y --no-install-recommends -o Acquire::http::Pipeline-Depth=0 -o Acquire::Retries=3 ${extra_pkgs[*]}}
+        apt-get autoremove --purge -y
+        apt-get clean
+        rm -rf /var/lib/apt/lists/*
+    "
+
+    seal_golden_instance "$target"
+}
+
+main() {
+    local cmd="${1:-}"
+    shift || true
+    case "$cmd" in
+        new)           cmd_new "$@" ;;
+        shell)         cmd_shell "$@" ;;
+        gui)           cmd_gui "$@" ;;
+        bridge)        cmd_bridge "$@" ;;
+        host-bridge)   cmd_host_bridge "$@" ;;
+        start)         [[ -n "${1:-}" ]] || die "Usage: container start <name>"; incus_ni start "$1" ;;
+        stop)          [[ -n "${1:-}" ]] || die "Usage: container stop <name>"; gui_perm_cleanup "$1"; incus_ni stop "$1" ;;
+        snap)          cmd_snap "$@" ;;
+        restore)       cmd_restore "$@" ;;
+        rm)            cmd_rm "$@" ;;
+        ls)            cmd_ls "$@" ;;
+        prune)         cmd_prune "$@" ;;
+        update-golden) cmd_update_golden "$@" ;;
+        seal-golden)   cmd_seal_golden "$@" ;;
+        -h|--help|"")  usage ;;
+        *)
+            if incus_ni info "$cmd" >/dev/null 2>&1; then
+                cmd_shell "$cmd" "$@"
+            else
+                die "Unknown command or instance '$cmd'. Run 'container --help'."
+            fi
+            ;;
+    esac
+}
+
+main "$@"

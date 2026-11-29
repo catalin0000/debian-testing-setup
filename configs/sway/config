@@ -1,0 +1,263 @@
+# Sway Config - i3-style workflow + Catppuccin Mocha theme
+
+### Variables
+set $mod Mod4
+set $left Left
+set $down Down
+set $up Up
+set $right Right
+set $term alacritty
+set $menu wofi --show drun
+set $run_menu wofi --show run
+
+### Output & Wallpaper
+output * bg ~/.config/sway/wallpaper.png fill
+
+### Input Configuration (Laptop + VM friendly)
+input "type:touchpad" {
+    dwt enabled
+    tap enabled
+    natural_scroll enabled
+    middle_emulation enabled
+}
+
+input "type:keyboard" {
+    xkb_options caps:escape
+}
+
+### XWayland & Environment
+xwayland enable
+exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway _JAVA_AWT_WM_NONREPARENTING=1
+
+### Appearance (Catppuccin Mocha)
+font pango:JetBrainsMono Nerd Font, JetBrains Mono 10
+
+gaps inner 8
+gaps outer 4
+smart_gaps on
+default_border pixel 2
+default_floating_border pixel 2
+hide_edge_borders smart
+
+# class                 border   backgr.  text     indicator child_border
+client.focused          #89b4fa  #1e1e2e  #cdd6f4  #cba6f7   #89b4fa
+client.focused_inactive #45475a  #181825  #a6adc8  #45475a   #45475a
+client.unfocused        #313244  #11111b  #6c7086  #313244   #313244
+client.urgent           #f38ba8  #f38ba8  #11111b  #f38ba8   #f38ba8
+
+### Autostart Services
+exec /usr/bin/lxpolkit
+exec mako
+exec nm-applet --indicator
+exec swayidle -w \
+    timeout 600 'swaylock -f' \
+    timeout 900 'swaymsg "output * power off"' \
+    resume 'swaymsg "output * power on"' \
+    before-sleep 'swaylock -f'
+
+### Core Keybindings (i3-compatible)
+bindsym $mod+Return exec $term
+bindsym $mod+Shift+q kill
+bindsym $mod+d exec $menu
+bindsym $mod+Shift+d exec $run_menu
+bindsym $mod+l exec swaylock -f
+bindsym $mod+Shift+c reload
+bindsym $mod+Shift+e exec swaynag -t warning -m 'Exit Sway session?' -B 'Yes, exit' 'swaymsg exit'
+
+# Quick Incus container shell launcher via wofi
+bindsym $mod+p exec bash -c 'c=$(container ls --names 2>/dev/null | wofi --dmenu --prompt "Container shell"); [ -n "$c" ] && alacritty -e container shell "$c"'
+
+# Drag floating windows
+floating_modifier $mod normal
+
+### Focus & Movement (Arrows + Mod+Alt+hjkl; Mod+L reserved for lock screen)
+bindsym $mod+Left focus left
+bindsym $mod+Down focus down
+bindsym $mod+Up focus up
+bindsym $mod+Right focus right
+bindsym $mod+Mod1+h focus left
+bindsym $mod+Mod1+j focus down
+bindsym $mod+Mod1+k focus up
+bindsym $mod+Mod1+l focus right
+
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Down move down
+bindsym $mod+Shift+Up move up
+bindsym $mod+Shift+Right move right
+bindsym $mod+Mod1+Shift+h move left
+bindsym $mod+Mod1+Shift+j move down
+bindsym $mod+Mod1+Shift+k move up
+bindsym $mod+Mod1+Shift+l move right
+
+### Workspaces
+set $ws1 "1"
+set $ws2 "2"
+set $ws3 "3"
+set $ws4 "4"
+set $ws5 "5"
+set $ws6 "6"
+set $ws7 "7"
+set $ws8 "8"
+set $ws9 "9"
+set $ws10 "10"
+set $ws11 "11"
+set $ws12 "12"
+set $ws13 "13"
+set $ws14 "14"
+set $ws15 "15"
+set $ws16 "16"
+set $ws17 "17"
+set $ws18 "18"
+set $ws19 "19"
+set $ws20 "20"
+
+bindsym $mod+1 workspace number $ws1
+bindsym $mod+2 workspace number $ws2
+bindsym $mod+3 workspace number $ws3
+bindsym $mod+4 workspace number $ws4
+bindsym $mod+5 workspace number $ws5
+bindsym $mod+6 workspace number $ws6
+bindsym $mod+7 workspace number $ws7
+bindsym $mod+8 workspace number $ws8
+bindsym $mod+9 workspace number $ws9
+bindsym $mod+0 workspace number $ws10
+
+bindsym $mod+Shift+1 move container to workspace number $ws1
+bindsym $mod+Shift+2 move container to workspace number $ws2
+bindsym $mod+Shift+3 move container to workspace number $ws3
+bindsym $mod+Shift+4 move container to workspace number $ws4
+bindsym $mod+Shift+5 move container to workspace number $ws5
+bindsym $mod+Shift+6 move container to workspace number $ws6
+bindsym $mod+Shift+7 move container to workspace number $ws7
+bindsym $mod+Shift+8 move container to workspace number $ws8
+bindsym $mod+Shift+9 move container to workspace number $ws9
+bindsym $mod+Shift+0 move container to workspace number $ws10
+
+# Workspaces 11-20 via Mod+Ctrl+1..0 OR Mod+Tab then 1..0
+bindsym $mod+Control+1 workspace number $ws11
+bindsym $mod+Control+2 workspace number $ws12
+bindsym $mod+Control+3 workspace number $ws13
+bindsym $mod+Control+4 workspace number $ws14
+bindsym $mod+Control+5 workspace number $ws15
+bindsym $mod+Control+6 workspace number $ws16
+bindsym $mod+Control+7 workspace number $ws17
+bindsym $mod+Control+8 workspace number $ws18
+bindsym $mod+Control+9 workspace number $ws19
+bindsym $mod+Control+0 workspace number $ws20
+
+bindsym $mod+Control+Shift+1 move container to workspace number $ws11
+bindsym $mod+Control+Shift+2 move container to workspace number $ws12
+bindsym $mod+Control+Shift+3 move container to workspace number $ws13
+bindsym $mod+Control+Shift+4 move container to workspace number $ws14
+bindsym $mod+Control+Shift+5 move container to workspace number $ws15
+bindsym $mod+Control+Shift+6 move container to workspace number $ws16
+bindsym $mod+Control+Shift+7 move container to workspace number $ws17
+bindsym $mod+Control+Shift+8 move container to workspace number $ws18
+bindsym $mod+Control+Shift+9 move container to workspace number $ws19
+bindsym $mod+Control+Shift+0 move container to workspace number $ws20
+
+mode "ws 11-20" {
+    bindsym 1 workspace number $ws11; mode "default"
+    bindsym 2 workspace number $ws12; mode "default"
+    bindsym 3 workspace number $ws13; mode "default"
+    bindsym 4 workspace number $ws14; mode "default"
+    bindsym 5 workspace number $ws15; mode "default"
+    bindsym 6 workspace number $ws16; mode "default"
+    bindsym 7 workspace number $ws17; mode "default"
+    bindsym 8 workspace number $ws18; mode "default"
+    bindsym 9 workspace number $ws19; mode "default"
+    bindsym 0 workspace number $ws20; mode "default"
+
+    bindsym $mod+1 workspace number $ws11; mode "default"
+    bindsym $mod+2 workspace number $ws12; mode "default"
+    bindsym $mod+3 workspace number $ws13; mode "default"
+    bindsym $mod+4 workspace number $ws14; mode "default"
+    bindsym $mod+5 workspace number $ws15; mode "default"
+    bindsym $mod+6 workspace number $ws16; mode "default"
+    bindsym $mod+7 workspace number $ws17; mode "default"
+    bindsym $mod+8 workspace number $ws18; mode "default"
+    bindsym $mod+9 workspace number $ws19; mode "default"
+    bindsym $mod+0 workspace number $ws20; mode "default"
+
+    bindsym Shift+1 move container to workspace number $ws11; mode "default"
+    bindsym Shift+2 move container to workspace number $ws12; mode "default"
+    bindsym Shift+3 move container to workspace number $ws13; mode "default"
+    bindsym Shift+4 move container to workspace number $ws14; mode "default"
+    bindsym Shift+5 move container to workspace number $ws15; mode "default"
+    bindsym Shift+6 move container to workspace number $ws16; mode "default"
+    bindsym Shift+7 move container to workspace number $ws17; mode "default"
+    bindsym Shift+8 move container to workspace number $ws18; mode "default"
+    bindsym Shift+9 move container to workspace number $ws19; mode "default"
+    bindsym Shift+0 move container to workspace number $ws20; mode "default"
+
+    bindsym $mod+Shift+1 move container to workspace number $ws11; mode "default"
+    bindsym $mod+Shift+2 move container to workspace number $ws12; mode "default"
+    bindsym $mod+Shift+3 move container to workspace number $ws13; mode "default"
+    bindsym $mod+Shift+4 move container to workspace number $ws14; mode "default"
+    bindsym $mod+Shift+5 move container to workspace number $ws15; mode "default"
+    bindsym $mod+Shift+6 move container to workspace number $ws16; mode "default"
+    bindsym $mod+Shift+7 move container to workspace number $ws17; mode "default"
+    bindsym $mod+Shift+8 move container to workspace number $ws18; mode "default"
+    bindsym $mod+Shift+9 move container to workspace number $ws19; mode "default"
+    bindsym $mod+Shift+0 move container to workspace number $ws20; mode "default"
+
+    bindsym Return mode "default"
+    bindsym Escape mode "default"
+    bindsym $mod+Tab mode "default"
+}
+bindsym $mod+Tab mode "ws 11-20"
+
+### Layouts
+bindsym $mod+b splith
+bindsym $mod+v splitv
+bindsym $mod+s layout stacking
+bindsym $mod+w layout tabbed
+bindsym $mod+e layout toggle split
+bindsym $mod+f fullscreen
+bindsym $mod+Shift+space floating toggle
+bindsym $mod+space focus mode_toggle
+bindsym $mod+a focus parent
+
+### Scratchpad
+bindsym $mod+Shift+minus move scratchpad
+bindsym $mod+minus scratchpad show
+
+### Resize Mode
+mode "resize" {
+    bindsym h resize shrink width 20px
+    bindsym j resize grow height 20px
+    bindsym k resize shrink height 20px
+    bindsym l resize grow width 20px
+    bindsym Left resize shrink width 20px
+    bindsym Down resize grow height 20px
+    bindsym Up resize shrink height 20px
+    bindsym Right resize grow width 20px
+    bindsym Return mode "default"
+    bindsym Escape mode "default"
+}
+bindsym $mod+r mode "resize"
+
+### Screenshots (grim + slurp + wl-clipboard)
+bindsym Print exec bash -c 'mkdir -p ~/Pictures/Screenshots && f=~/Pictures/Screenshots/$(date +%Y%m%d_%H%M%S).png && grim -g "$(slurp)" - | tee "$f" | wl-copy && notify-send "Screenshot" "Saved & copied ($f)"'
+bindsym Shift+Print exec bash -c 'mkdir -p ~/Pictures/Screenshots && f=~/Pictures/Screenshots/$(date +%Y%m%d_%H%M%S).png && grim - | tee "$f" | wl-copy && notify-send "Screenshot" "Full screen saved ($f)"'
+
+### Media & Brightness (PipeWire + brightnessctl)
+bindsym --locked XF86AudioRaiseVolume exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
+bindsym --locked XF86AudioLowerVolume exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
+bindsym --locked XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+bindsym --locked XF86AudioMicMute exec wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+bindsym --locked XF86MonBrightnessUp exec brightnessctl set +5%
+bindsym --locked XF86MonBrightnessDown exec brightnessctl set 5%-
+bindsym --locked XF86AudioPlay exec playerctl play-pause
+bindsym --locked XF86AudioNext exec playerctl next
+bindsym --locked XF86AudioPrev exec playerctl previous
+
+### Floating Rules
+for_window [app_id="pavucontrol"] floating enable, resize set 800 550
+for_window [app_id="nm-connection-editor"] floating enable
+for_window [window_role="pop-up"] floating enable
+for_window [window_role="dialog"] floating enable
+for_window [title="^(Burp Suite.*Loading|Welcome to Burp Suite).*"] floating enable
+
+### Status Bars (Top + Bottom via Waybar)
+exec_always sh -c 'pkill -x waybar || true; sleep 0.2; waybar -c "$HOME/.config/waybar/top.jsonc" >/tmp/waybar-top.log 2>&1 & waybar -c "$HOME/.config/waybar/bottom.jsonc" >/tmp/waybar-bottom.log 2>&1 &'

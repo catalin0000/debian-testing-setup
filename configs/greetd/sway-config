@@ -1,0 +1,13 @@
+xwayland disable
+
+output * bg /etc/greetd/wallpaper.png fill
+
+input "type:touchpad" {
+    tap enabled
+    natural_scroll enabled
+}
+
+exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway
+exec "GTK_USE_PORTAL=0 GDK_BACKEND=wayland GTK_THEME=Arc-Dark gtkgreet -l -c sway -s /etc/greetd/gtkgreet.css; swaymsg exit"
+
+bindsym Mod4+Shift+e exec swaynag -t warning -m 'Power action?' -B 'Poweroff' 'systemctl poweroff' -B 'Reboot' 'systemctl reboot'

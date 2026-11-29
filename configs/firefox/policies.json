@@ -1,0 +1,67 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "DontCheckDefaultBrowser": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "FirefoxHome": {
+      "Search": true,
+      "TopSites": true,
+      "SponsoredTopSites": false,
+      "Highlights": false,
+      "Pocket": false,
+      "SponsoredPocket": false,
+      "Snippets": false
+    },
+    "UserMessaging": {
+      "WhatsNew": false,
+      "ExtensionRecommendations": false,
+      "FeatureRecommendations": false,
+      "MoreFromMozilla": false,
+      "SkipOnboarding": true
+    },
+    "Preferences": {
+      "extensions.activeThemeID": {
+        "Value": "firefox-compact-dark@mozilla.org",
+        "Status": "default"
+      },
+      "layout.css.prefers-color-scheme.content-override": {
+        "Value": 0,
+        "Status": "default"
+      },
+      "datareporting.policy.dataSubmissionPolicyBypassNotification": {
+        "Value": true,
+        "Status": "default"
+      }
+    },
+    "ExtensionSettings": {
+      "foxyproxy@eric.h.jung": {
+        "installation_mode": "normal_installed",
+        "install_url": "file:///usr/local/share/firefox-extensions/foxyproxy-standard.xpi",
+        "default_area": "navbar"
+      },
+      "wappalyzer@crunchlabz.com": {
+        "installation_mode": "normal_installed",
+        "install_url": "file:///usr/local/share/firefox-extensions/wappalyzer.xpi",
+        "default_area": "navbar"
+      },
+      "{c3c10168-4186-445c-9c5b-63f12b8e2c87}": {
+        "installation_mode": "normal_installed",
+        "install_url": "file:///usr/local/share/firefox-extensions/cookie-editor.xpi",
+        "default_area": "navbar"
+      },
+      "{f1423c11-a4e2-4709-a0f8-6d6a68c83d08}": {
+        "installation_mode": "normal_installed",
+        "install_url": "file:///usr/local/share/firefox-extensions/hacktools.xpi",
+        "default_area": "navbar"
+      },
+      "@testpilot-containers": {
+        "installation_mode": "normal_installed",
+        "install_url": "file:///usr/local/share/firefox-extensions/multi-account-containers.xpi",
+        "default_area": "navbar"
+      }
+    }
+  }
+}

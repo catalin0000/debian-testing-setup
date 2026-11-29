@@ -1,0 +1,117 @@
+* {
+  font-family: "JetBrains Mono", "Font Awesome 5 Free", sans-serif;
+  font-size: 12.5px;
+  min-height: 0;
+}
+
+window#waybar {
+  background: rgba(17, 17, 27, 0.88);
+  color: #cdd6f4;
+  border: 1px solid #313244;
+  border-radius: 10px;
+}
+
+#workspaces button {
+  padding: 0 8px;
+  margin: 4px 2px;
+  border-radius: 6px;
+  color: #a6adc8;
+  background: transparent;
+}
+
+#workspaces button:hover {
+  background: #313244;
+  color: #cdd6f4;
+}
+
+#workspaces button.focused {
+  background: #89b4fa;
+  color: #11111b;
+  font-weight: bold;
+}
+
+#workspaces button.urgent {
+  background: #f38ba8;
+  color: #11111b;
+}
+
+#mode {
+  background: #cba6f7;
+  color: #11111b;
+  padding: 0 10px;
+  margin: 4px 4px;
+  border-radius: 6px;
+  font-weight: bold;
+}
+
+#window {
+  color: #bac2de;
+  padding: 0 8px;
+}
+
+#clock,
+#custom-containers,
+#custom-vpn,
+#backlight,
+#disk,
+#pulseaudio,
+#custom-network,
+#cpu,
+#memory,
+#battery,
+#tray {
+  background: #1e1e2e;
+  color: #cdd6f4;
+  padding: 0 10px;
+  margin: 4px 2px;
+  border-radius: 6px;
+  border: 1px solid #313244;
+}
+
+#clock {
+  color: #89b4fa;
+  font-weight: bold;
+}
+
+#custom-containers.active {
+  color: #a6e3a1;
+  border-color: #a6e3a1;
+}
+
+#custom-vpn.connected {
+  color: #94e2d5;
+  border-color: #94e2d5;
+  font-weight: bold;
+}
+
+#backlight {
+  color: #f9e2af;
+}
+
+#custom-network {
+  color: #89dceb;
+}
+
+#custom-network.disconnected {
+  color: #f38ba8;
+  border-color: #f38ba8;
+}
+
+#battery.warning {
+  color: #f9e2af;
+}
+
+#battery.critical {
+  color: #f38ba8;
+}
+
+#battery.charging,
+#battery.plugged,
+#battery.full {
+  color: #a6e3a1;
+  border-color: #a6e3a1;
+}
+
+#tray {
+  margin-right: 4px;
+}

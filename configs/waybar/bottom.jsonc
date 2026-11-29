@@ -1,0 +1,55 @@
+{
+  "layer": "top",
+  "position": "bottom",
+  "height": 34,
+  "margin-bottom": 6,
+  "margin-left": 8,
+  "margin-right": 8,
+  "spacing": 6,
+
+  "modules-left": [
+    "sway/workspaces"
+  ],
+  "modules-center": [
+    "clock"
+  ],
+  "modules-right": [
+    "backlight",
+    "custom/vpn",
+    "custom/network"
+  ],
+
+  "sway/workspaces": {
+    "disable-scroll": true,
+    "all-outputs": true,
+    "format": "{name}"
+  },
+
+  "clock": {
+    "format": "  {:%a %d %b  %H:%M}",
+    "tooltip-format": "<tt><small>{calendar}</small></tt>"
+  },
+
+  "backlight": {
+    "interval": 2,
+    "format": "{icon} {percent}%",
+    "format-icons": ["", "", ""],
+    "tooltip-format": "Brightness: {percent}%\nScroll to adjust",
+    "on-scroll-up": "brightnessctl -q set +5%",
+    "on-scroll-down": "brightnessctl -q set 5%-"
+  },
+
+  "custom/vpn": {
+    "exec": "bash -c 'vpn=$(ip -4 -o addr show 2>/dev/null | awk \"\\$2 ~ /^(tun|tap|wg|ppp|tailscale|mullvad|proton)/ {sub(/\\/.*/, \\\"\\\", \\$4); print \\$2 \\\": \\\" \\$4; exit}\"); if [ -n \"$vpn\" ]; then echo \"{\\\"text\\\": \\\" $vpn\\\", \\\"tooltip\\\": \\\"VPN active: $vpn\\\", \\\"class\\\": \\\"connected\\\"}\"; else echo \"{\\\"text\\\": \\\"\\\"}\"; fi'",
+    "return-type": "json",
+    "interval": 5
+  },
+
+  "custom/network": {
+    "exec": "$HOME/.config/waybar/net-status.sh",
+    "on-click": "$HOME/.config/waybar/net-status.sh --toggle",
+    "return-type": "json",
+    "interval": 5,
+    "signal": 8
+  }
+}

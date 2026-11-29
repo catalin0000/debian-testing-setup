@@ -1,0 +1,72 @@
+# Golden Image (Kali Linux) Package Manifest
+# Lines starting with # and blank lines are ignored by setup-incus.sh.
+
+# --- Core / Shell / Wayland GUI Forwarding ---
+tmux
+git
+curl
+wget
+jq
+ripgrep
+fd-find
+tree
+unzip
+ca-certificates
+sudo
+python3-pip
+python3-venv
+pipx
+waypipe
+wl-clipboard
+xclip
+xauth
+xwayland
+mesa-utils
+dbus-user-session
+firefox-esr
+micro
+
+# --- VPN & Networking ---
+openvpn
+wireguard-tools
+resolvconf
+iputils-ping
+dnsutils
+netcat-traditional
+socat
+proxychains4
+tcpdump
+
+# --- Recon & Web ---
+nmap
+masscan
+ffuf
+feroxbuster
+gobuster
+whatweb
+nikto
+sqlmap
+zaproxy
+nuclei
+httpx-toolkit
+subfinder
+
+# --- Active Directory / Network / Exploitation ---
+netexec
+impacket-scripts
+bloodhound.py
+responder
+evil-winrm
+chisel
+ligolo-ng
+metasploit-framework
+exploitdb
+
+# --- Cracking & Enumeration ---
+hashcat
+john
+hydra
+enum4linux-ng
+smbclient
+ldap-utils
+nfs-common

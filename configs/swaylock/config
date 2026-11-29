@@ -1,0 +1,19 @@
+color=11111b
+inside-color=1e1e2e
+ring-color=89b4fa
+key-hl-color=a6e3a1
+bs-hl-color=f38ba8
+line-color=00000000
+separator-color=00000000
+inside-ver-color=1e1e2e
+ring-ver-color=f9e2af
+inside-wrong-color=1e1e2e
+ring-wrong-color=f38ba8
+text-color=cdd6f4
+text-ver-color=f9e2af
+text-wrong-color=f38ba8
+indicator-radius=90
+indicator-thickness=8
+font=JetBrains Mono
+show-failed-attempts
+ignore-empty-password
