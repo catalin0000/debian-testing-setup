@@ -18,6 +18,7 @@
     "memory",
     "pulseaudio",
     "battery",
+    "custom/info",
     "tray"
   ],
 
@@ -31,9 +32,9 @@
   },
 
   "custom/containers": {
-    "exec": "bash -c 'if command -v incus >/dev/null 2>&1; then n=$(incus list status=running -f csv 2>/dev/null | wc -l); echo \"{\\\"text\\\": \\\" $n\\\", \\\"tooltip\\\": \\\"Running Incus instances: $n\\\", \\\"class\\\": \\\"$([ \"$n\" -gt 0 ] && echo active || echo idle)\\\"}\"; fi'",
+    "exec": "$HOME/.config/waybar/containers-status.sh",
     "return-type": "json",
-    "interval": 10,
+    "interval": 5,
     "on-click": "alacritty -e bash -c 'container ls; read -n1 -r -p \"Press any key...\"'"
   },
 
@@ -75,6 +76,11 @@
     "format-not charging": " {capacity}% plugged",
     "format-full": " {capacity}% full",
     "format-icons": ["", "", "", "", ""]
+  },
+
+  "custom/info": {
+    "exec": "$HOME/.config/waybar/keybindings-info.sh",
+    "return-type": "json"
   },
 
   "tray": {

@@ -114,6 +114,12 @@ as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
 as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
     "$ROOT_DIR/configs/waybar/vpn-proxy-status.sh" \
     "$TARGET_HOME/.config/waybar/vpn-proxy-status.sh"
+as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
+    "$ROOT_DIR/configs/waybar/containers-status.sh" \
+    "$TARGET_HOME/.config/waybar/containers-status.sh"
+as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
+    "$ROOT_DIR/configs/waybar/keybindings-info.sh" \
+    "$TARGET_HOME/.config/waybar/keybindings-info.sh"
 
 log "Generating Catppuccin Mocha gradient wallpaper..."
 if [[ ! -f "$TARGET_HOME/.config/sway/wallpaper.png" ]]; then
