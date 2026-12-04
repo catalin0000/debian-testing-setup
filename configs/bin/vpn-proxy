@@ -128,6 +128,7 @@ teardown_port() {
     ip netns del "$ns" 2>/dev/null || true
     rm -rf "${NETNS_DIR}/${ns}" "$state"
     cleanup_nat_if_idle
+    pkill -RTMIN+9 waybar 2>/dev/null || true
 }
 
 cmd_up() {
@@ -202,11 +203,17 @@ cmd_up() {
 
     socat "TCP-LISTEN:${port},bind=127.0.0.1,reuseaddr,fork" "TCP:${ns_ip}:10800" </dev/null >/dev/null 2>&1 &
     echo $! > "${state}/socat.pid"
+    chmod 0644 "${state}/socat.pid"
     sleep 0.2
     kill -0 "$(cat "${state}/socat.pid")" 2>/dev/null || die "socat failed to bind 127.0.0.1:${port}."
 
-    local tun_live
-    tun_live="$(ip netns exec "$ns" ip -4 -br addr show 2>/dev/null | awk '$1 ~ /^(tun|tap|wg)/ {print $1 " (" $3 ")"; exit}' || true)"
+    local tun_live tun_if tun_ip tun_v6
+    tun_if="$(ip netns exec "$ns" ip -4 -o addr show 2>/dev/null | awk '$2 ~ /^(tun|tap|wg)/ {print $2; exit}' || true)"
+    tun_ip="$(ip netns exec "$ns" ip -4 -o addr show 2>/dev/null | awk '$2 ~ /^(tun|tap|wg)/ {print $4; exit}' || true)"
+    tun_v6="$(ip netns exec "$ns" ip -6 -o addr show scope global 2>/dev/null | awk '$2 ~ /^(tun|tap|wg)/ {print $4; exit}' || true)"
+    if [[ -n "$tun_if" && -n "$tun_ip" ]]; then
+        tun_live="${tun_if} (${tun_ip})"
+    fi
 
     cat <<EOF > "${state}/meta"
 PORT=${port}
@@ -215,10 +222,28 @@ CONFIG=$(printf '%q' "$conf")
 NS=${ns}
 NS_IP=${ns_ip}
 TUN=$(printf '%q' "${tun_live:-unknown}")
+TUN_IF=$(printf '%q' "${tun_if}")
+TUN_IP=$(printf '%q' "${tun_ip}")
+TUN_V6=$(printf '%q' "${tun_v6}")
 EOF
+    chmod 0644 "${state}/meta"
 
     cleanup_on_err=0
     trap - EXIT
+    pkill -RTMIN+9 waybar 2>/dev/null || true
+
+    # Non-blocking probe to cache external exit IP for Waybar hover tooltip
+    if command -v curl >/dev/null 2>&1; then
+        (
+            ext_ip="$(curl --socks5-hostname "127.0.0.1:${port}" -fsSL --max-time 4 https://ifconfig.me 2>/dev/null || true)"
+            if [[ -n "$ext_ip" && -d "$state" ]]; then
+                printf '%s\n' "$ext_ip" > "${state}/exit_ip"
+                chmod 0644 "${state}/exit_ip" 2>/dev/null || true
+                pkill -RTMIN+9 waybar 2>/dev/null || true
+            fi
+        ) </dev/null >/dev/null 2>&1 &
+    fi
+
     info "VPN proxy active ($vpn_type): socks5h://127.0.0.1:${port} (host routing untouched)"
 }
 
@@ -400,8 +425,14 @@ cmd_test() {
     local port="${1:-1080}"
     command -v curl >/dev/null 2>&1 || die "curl not found."
     info "Testing socks5h://127.0.0.1:${port}..."
-    curl --socks5-hostname "127.0.0.1:${port}" -fsSL --max-time 10 https://ifconfig.me
-    echo ""
+    local ip_out
+    ip_out="$(curl --socks5-hostname "127.0.0.1:${port}" -fsSL --max-time 10 https://ifconfig.me)"
+    printf '%s\n' "$ip_out"
+    if [[ -d "${RUN_ROOT}/${port}" && -w "${RUN_ROOT}/${port}" ]]; then
+        printf '%s\n' "$ip_out" > "${RUN_ROOT}/${port}/exit_ip"
+        chmod 0644 "${RUN_ROOT}/${port}/exit_ip" 2>/dev/null || true
+        pkill -RTMIN+9 waybar 2>/dev/null || true
+    fi
 }
 
 cmd="${1:-}"

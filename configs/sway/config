@@ -46,7 +46,7 @@ client.unfocused        #313244  #11111b  #6c7086  #313244   #313244
 client.urgent           #f38ba8  #f38ba8  #11111b  #f38ba8   #f38ba8
 
 ### Autostart Services
-exec /usr/bin/lxpolkit
+exec sh -c '[ -x /usr/bin/lxpolkit ] && exec /usr/bin/lxpolkit; [ -x /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 ] && exec /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1'
 exec mako
 exec nm-applet --indicator
 exec swayidle -w \

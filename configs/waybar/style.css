@@ -51,6 +51,7 @@ window#waybar {
 
 #clock,
 #custom-containers,
+#custom-vpn-proxy,
 #custom-vpn,
 #backlight,
 #disk,
@@ -76,6 +77,12 @@ window#waybar {
 #custom-containers.active {
   color: #a6e3a1;
   border-color: #a6e3a1;
+}
+
+#custom-vpn-proxy.connected {
+  color: #a6e3a1;
+  border-color: #a6e3a1;
+  font-weight: bold;
 }
 
 #custom-vpn.connected {

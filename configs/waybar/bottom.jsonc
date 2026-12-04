@@ -15,6 +15,7 @@
   ],
   "modules-right": [
     "backlight",
+    "custom/vpn-proxy",
     "custom/vpn",
     "custom/network"
   ],
@@ -37,6 +38,13 @@
     "tooltip-format": "Brightness: {percent}%\nScroll to adjust",
     "on-scroll-up": "brightnessctl -q set +5%",
     "on-scroll-down": "brightnessctl -q set 5%-"
+  },
+
+  "custom/vpn-proxy": {
+    "exec": "$HOME/.config/waybar/vpn-proxy-status.sh",
+    "return-type": "json",
+    "interval": 5,
+    "signal": 9
   },
 
   "custom/vpn": {

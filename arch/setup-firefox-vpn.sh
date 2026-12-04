@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v pacman >/dev/null 2>&1 || { echo "This script targets Arch Linux (pacman not found)." >&2; exit 1; }
+
+as_root() {
+    if [[ $EUID -eq 0 ]]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+log() { printf '\033[1;34m[arch/setup-firefox-vpn]\033[0m %s\n' "$*"; }
+
+log "Installing Firefox, VPN tools, and lightweight SOCKS5 proxy packages..."
+as_root pacman -Syu --noconfirm
+as_root pacman -S --needed --noconfirm \
+    firefox microsocks socat openvpn wireguard-tools nftables iproute2 curl jq
+
+log "Deploying host Firefox policy (Dark theme + pinned FoxyProxy & Multi-Account Containers)..."
+as_root mkdir -p /etc/firefox/policies
+as_root install -m 0644 "$ROOT_DIR/configs/firefox/host-vpn-policies.json" \
+    /etc/firefox/policies/policies.json
+as_root install -m 0644 "$ROOT_DIR/configs/firefox/foxyproxy-vpn-proxies.json" \
+    /etc/firefox/foxyproxy-vpn-proxies.json
+
+log "Installing 'vpn-proxy' CLI to /usr/local/bin/vpn-proxy..."
+as_root install -m 0755 "$ROOT_DIR/configs/bin/vpn-proxy" /usr/local/bin/vpn-proxy
+
+log "Done!"
+cat <<'EOF'
+Next steps:
+  1. Start a split-tunnel VPN proxy (does not alter host routes):
+       sudo vpn-proxy up /path/to/vpn.ovpn
+       # or WireGuard: sudo vpn-proxy up /path/to/wg0.conf --port 1080
+  2. Test exit IP through the proxy:
+       vpn-proxy test 1080
+  3. Open Firefox -> FoxyProxy -> Options -> Import:
+       /etc/firefox/foxyproxy-vpn-proxies.json
+     (pre-loads editable SOCKS5 presets for ports 1080-1085 with Proxy DNS enabled)
+  4. Stop when finished:
+       sudo vpn-proxy down 1080
+EOF

@@ -21,11 +21,20 @@ Follow the existing guides in order to install minimal Debian on LUKS2 + LVM + B
 
 Clone this repo as your normal user (with `sudo` access) and run:
 
+**Debian 13 (`trixie`):**
 ```bash
 ./setup-sway.sh
 ./setup-incus.sh
 # Optional: isolated per-tab host Firefox VPN split-tunneling
 ./setup-firefox-vpn.sh
+```
+
+**Arch Linux** (see [`arch-setup/`](./arch-setup/arch-install.md) for `archinstall` LUKS2 + Btrfs + Limine + `sbctl` Secure Boot + Timeshift):
+```bash
+./arch/setup-sway.sh
+./arch/setup-incus.sh
+# Optional: isolated per-tab host Firefox VPN split-tunneling
+./arch/setup-firefox-vpn.sh
 ```
 
 Log out or reboot into the **greetd + gtkgreet** graphical login screen to start Sway.

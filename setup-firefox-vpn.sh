@@ -23,9 +23,11 @@ as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recom
     firefox-esr microsocks socat openvpn wireguard-tools nftables iproute2 curl jq
 
 log "Deploying host Firefox policy (Dark theme + pinned FoxyProxy & Multi-Account Containers)..."
-as_root mkdir -p /usr/share/firefox-esr/distribution
+as_root mkdir -p /usr/share/firefox-esr/distribution /etc/firefox
 as_root install -m 0644 "$SCRIPT_DIR/configs/firefox/host-vpn-policies.json" \
     /usr/share/firefox-esr/distribution/policies.json
+as_root install -m 0644 "$SCRIPT_DIR/configs/firefox/foxyproxy-vpn-proxies.json" \
+    /etc/firefox/foxyproxy-vpn-proxies.json
 
 log "Installing 'vpn-proxy' CLI to /usr/local/bin/vpn-proxy..."
 as_root install -m 0755 "$SCRIPT_DIR/configs/bin/vpn-proxy" /usr/local/bin/vpn-proxy
@@ -38,8 +40,9 @@ Next steps:
        # or WireGuard: sudo vpn-proxy up /path/to/wg0.conf --port 1080
   2. Test exit IP through the proxy:
        vpn-proxy test 1080
-  3. Open Firefox -> FoxyProxy (or Multi-Account Containers) -> add:
-       SOCKS5  127.0.0.1  Port: 1080  (enable "Proxy DNS when using SOCKS v5")
+  3. Open Firefox -> FoxyProxy -> Options -> Import:
+       /etc/firefox/foxyproxy-vpn-proxies.json
+     (pre-loads editable SOCKS5 presets for ports 1080-1085 with Proxy DNS enabled)
   4. Stop when finished:
        sudo vpn-proxy down 1080
 EOF

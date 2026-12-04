@@ -164,6 +164,9 @@ done
 as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
     "$SCRIPT_DIR/configs/waybar/net-status.sh" \
     "$TARGET_HOME/.config/waybar/net-status.sh"
+as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
+    "$SCRIPT_DIR/configs/waybar/vpn-proxy-status.sh" \
+    "$TARGET_HOME/.config/waybar/vpn-proxy-status.sh"
 
 log "Generating Catppuccin Mocha gradient wallpaper..."
 if [[ ! -f "$TARGET_HOME/.config/sway/wallpaper.png" ]]; then
