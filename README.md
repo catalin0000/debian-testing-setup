@@ -8,12 +8,12 @@ Reproducible Debian 13 (`trixie`) workstation with LUKS2 + Btrfs, a Catppuccin M
 
 Follow the existing guides in order to install minimal Debian on LUKS2 + LVM + Btrfs (`@` and `@home` subvolumes):
 
-1. [debian-install.md](./host-setup/debian-install.md) — Encrypted LVM + Btrfs installation
-2. [btrfs-setup.md](./host-setup/btrfs-setup.md) — Create `@` and `@home` subvolumes
-3. [fstab-setup.md](./host-setup/fstab-setup.md) — Configure `/etc/fstab` (`compress=zstd:1`)
-4. [chroot-grub-setup.md](./host-setup/chroot-grub-setup.md) — Update `initramfs` and GRUB
-5. [verify.md](./host-setup/verify.md) — Verify mounts and `fstrim.timer`
-6. *(Optional on laptop)* [snapshots-setup.md](./host-setup/snapshots-setup.md) & [snapshots-test.md](./host-setup/snapshots-test.md) — Host OS snapshots via Timeshift
+1. [debian-install.md](./debian-setup/debian-install.md) — Encrypted LVM + Btrfs installation
+2. [btrfs-setup.md](./debian-setup/btrfs-setup.md) — Create `@` and `@home` subvolumes
+3. [fstab-setup.md](./debian-setup/fstab-setup.md) — Configure `/etc/fstab` (`compress=zstd:1`)
+4. [chroot-grub-setup.md](./debian-setup/chroot-grub-setup.md) — Update `initramfs` and GRUB
+5. [verify.md](./debian-setup/verify.md) — Verify mounts and `fstrim.timer`
+6. *(Optional on laptop)* [snapshots-setup.md](./debian-setup/snapshots-setup.md) & [snapshots-test.md](./debian-setup/snapshots-test.md) — Host OS snapshots via Timeshift
 
 ---
 
@@ -23,10 +23,10 @@ Clone this repo as your normal user (with `sudo` access) and run:
 
 **Debian 13 (`trixie`):**
 ```bash
-./setup-sway.sh
-./setup-incus.sh
+./debian/setup-sway.sh
+./debian/setup-incus.sh
 # Optional: isolated per-tab host Firefox VPN split-tunneling
-./setup-firefox-vpn.sh
+./debian/setup-firefox-vpn.sh
 ```
 
 **Arch Linux** (see [`arch-setup/`](./arch-setup/arch-install.md) for `archinstall` LUKS2 + Btrfs + Limine + `sbctl` Secure Boot + Timeshift):
@@ -41,13 +41,13 @@ Log out or reboot into the **greetd + gtkgreet** graphical login screen to start
 
 ### What Each Script Configures
 
-- **`setup-sway.sh`**
+- **`debian/setup-sway.sh`** / **`arch/setup-sway.sh`**
   - Installs **Sway**, **greetd + gtkgreet** (Wayland graphical login manager), **Waybar** (top bar: focused window, containers, disk storage, CPU/RAM, volume, battery with charging/plugged status, NetworkManager tray; bottom bar: workspaces, clock, backlight, active VPN IP, Wi-Fi/Ethernet IPv4/CIDR with click-to-toggle IPv6), **Wofi**, **Alacritty**, **Mako**, **Swaylock/Swayidle**, **XWayland**, **waypipe**, **wl-clipboard**, **`xclipc`**, **`micro`**, **plain Dark-theme `firefox-esr`**, **PipeWire** + `xdg-desktop-portal-wlr`, **`brightness-udev`** (`video` group backlight control), and **NetworkManager** + **`openresolv`** (`rc-manager=resolvconf`).
   - Deploys Catppuccin Mocha configs from [`configs/`](./configs) into `~/.config/` and `/etc/greetd/`, and generates `~/.config/sway/wallpaper.png`.
   - Sets `_JAVA_AWT_WM_NONREPARENTING=1` and `MOZ_ENABLE_WAYLAND=1` for Burp Suite / Java and browsers.
   - Safely migrates `ifupdown` DHCP interfaces in `/etc/network/interfaces` to `NetworkManager` (backup at `/etc/network/interfaces.pre-nm.bak`).
 
-- **`setup-incus.sh`**
+- **`debian/setup-incus.sh`** / **`arch/setup-incus.sh`**
   - Creates dedicated top-level Btrfs subvolumes **`@incus`** (mounted at `/var/lib/incus`), **`@work`** (mounted at `/work`), and **`@repos`** (mounted at `/repos`) with `compress=zstd:1` and qgroups disabled so host `@` Timeshift snapshots/rollbacks never touch container/VM storage, repos, or engagement data.
   - Installs Incus, QEMU/OVMF/SWTPM/virt-viewer, `dnsmasq-base`, `nftables`, and enables `btrfsmaintenance` timers (`btrfs-scrub.timer`, `btrfs-balance.timer`, `btrfs-trim.timer`).
   - Configures Incus profiles:
@@ -58,9 +58,11 @@ Log out or reboot into the **greetd + gtkgreet** graphical login screen to start
   - Builds **`kali-golden`** from `images:kali/current` using [`tools.txt`](./tools.txt) (plus Dark-theme `firefox-esr` with offline-cached, toolbar-pinned FoxyProxy, Wappalyzer, Cookie-Editor, HackTools, and Multi-Account Containers), creates snapshot `kali-golden/clean`, and installs `/usr/local/bin/container`.
   - Supports `--rebuild-golden` (recreate `kali-golden`), `--minimal` (minimal base packages for fast testing), `--update-hooks` (sync shell/history/`xclipc`/Firefox hooks into existing containers), and `--skip-golden` (update profiles/CLI only).
 
-- **`setup-firefox-vpn.sh` & `vpn-proxy`**
+- **`debian/setup-firefox-vpn.sh`** / **`arch/setup-firefox-vpn.sh` & `vpn-proxy`**
   - Ensures `firefox-esr` is installed with Dark theme + toolbar-pinned **FoxyProxy** and **Firefox Multi-Account Containers** (without container pentest tools).
   - Installs `/usr/local/bin/vpn-proxy` (`microsocks` + `socat` + `openvpn`/`wireguard-tools` in an isolated `ip netns`) so host routes stay untouched while specific Firefox tabs/containers route through `SOCKS5 127.0.0.1:<port>`.
+
+- **`helpers/`** — Standalone utility scripts ([touchpad-scroll.sh](./helpers/touchpad-scroll.sh) for traditional/natural scroll direction, etc.).
 
 ---
 
@@ -165,10 +167,10 @@ container seal-golden                                       # stops kali-golden 
      ls -l /dev/kvm /dev/dri/renderD128
      ```
 3. **Run Setup Scripts**
-   - Run `./setup-sway.sh` first so `NetworkManager` is active, then connect to Wi-Fi via `nmtui` or `nm-applet`.
-   - Run `./setup-incus.sh`. Host networking stays unbridged by default; `container bridge <name> on` (or `container new --bridge`) brings up `br0` on your wired NIC on-demand and tears it back down once no bridged instances remain.
+   - Run `./debian/setup-sway.sh` (or `./arch/setup-sway.sh`) first so `NetworkManager` is active, then connect to Wi-Fi via `nmtui` or `nm-applet`.
+   - Run `./debian/setup-incus.sh` (or `./arch/setup-incus.sh`). Host networking stays unbridged by default; `container bridge <name> on` (or `container new --bridge`) brings up `br0` on your wired NIC on-demand and tears it back down once no bridged instances remain.
 4. **Timeshift (Host Rollback Protection)**
-   - Configure Timeshift per [snapshots-setup.md](./host-setup/snapshots-setup.md). Because Incus lives on the top-level `@incus` subvolume, Timeshift snapshots of `@` and `@home` will not bloat or roll back your containers.
+   - Configure Timeshift per [debian-setup/snapshots-setup.md](./debian-setup/snapshots-setup.md) (or [arch-setup/snapshots-setup.md](./arch-setup/snapshots-setup.md)). Because Incus lives on the top-level `@incus` subvolume, Timeshift snapshots of `@` and `@home` will not bloat or roll back your containers.
 5. **Windows VM (Optional)**
    - Download a Windows ISO, create an Incus VM (`incus init win11 --empty --vm -c limits.cpu=4 -c limits.memory=8GiB -c security.secureboot=true -d root,size=80GiB`), add a TPM (`incus config device add win11 tpm tpm`), attach the ISO + VirtIO drivers, and view via `incus console --type=vga win11`.
 6. **90-Day Retention Routine**
