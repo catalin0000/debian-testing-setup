@@ -9,7 +9,7 @@
 
   "modules-left": [
     "sway/mode",
-    "sway/window"
+    "custom/window"
   ],
   "modules-right": [
     "custom/containers",
@@ -26,9 +26,10 @@
     "format": " {}"
   },
 
-  "sway/window": {
-    "max-length": 60,
-    "separate-outputs": true
+  "custom/window": {
+    "exec": "exec $HOME/.config/waybar/window-title.sh",
+    "return-type": "json",
+    "restart-interval": 2
   },
 
   "custom/containers": {

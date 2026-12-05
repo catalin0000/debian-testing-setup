@@ -177,6 +177,9 @@ as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
 as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
     "$SCRIPT_DIR/configs/waybar/keybindings-info.sh" \
     "$TARGET_HOME/.config/waybar/keybindings-info.sh"
+as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
+    "$SCRIPT_DIR/configs/waybar/window-title.sh" \
+    "$TARGET_HOME/.config/waybar/window-title.sh"
 
 log "Generating Catppuccin Mocha gradient wallpaper..."
 if [[ ! -f "$TARGET_HOME/.config/sway/wallpaper.png" ]]; then
