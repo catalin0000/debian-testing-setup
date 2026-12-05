@@ -37,9 +37,11 @@ Next steps:
        # or WireGuard: sudo vpn-proxy up /path/to/wg0.conf --port 1080
   2. Test exit IP through the proxy:
        vpn-proxy test 1080
-  3. Open Firefox -> FoxyProxy -> Options -> Import:
+  3. Open a shell confined to that VPN namespace (all traffic + DNS routed via VPN):
+       vpn-proxy shell 1080   # or press Win+Shift+p / click 'vpn-proxy' on bottom Waybar
+  4. Open Firefox -> FoxyProxy -> Options -> Import:
        /etc/firefox/foxyproxy-vpn-proxies.json
      (pre-loads editable SOCKS5 presets for ports 1080-1085 with Proxy DNS enabled)
-  4. Stop when finished:
+  5. Stop when finished:
        sudo vpn-proxy down 1080
 EOF

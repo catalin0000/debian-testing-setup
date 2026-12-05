@@ -8,6 +8,7 @@ read -r -d '' tooltip <<'EOF' || true
 Win + Enter             Terminal (Alacritty)
 Win + d / Shift + d     App launcher / run (Wofi)
 Win + p                 Container menu (Shell / Firefox)
+Win + Shift + p         VPN proxy shell menu (vpn-proxy)
 Win + Shift + q         Kill focused window
 Win + l                 Lock screen (swaylock)
 Win + Shift + c         Reload Sway config

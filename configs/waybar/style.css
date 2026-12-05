@@ -59,6 +59,16 @@ window#waybar {
   font-weight: bold;
 }
 
+#custom-window.vpn-proxy {
+  color: #89dceb;
+  background: rgba(137, 220, 235, 0.12);
+  border: 1px solid #89dceb;
+  border-radius: 6px;
+  margin: 4px 2px;
+  padding: 0 10px;
+  font-weight: bold;
+}
+
 #clock,
 #custom-containers,
 #custom-info,

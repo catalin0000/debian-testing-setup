@@ -68,7 +68,7 @@ Log out or reboot into the **greetd + gtkgreet** graphical login screen to start
 
 - **`debian/setup-firefox-vpn.sh`** / **`arch/setup-firefox-vpn.sh` & `vpn-proxy`**
   - Ensures host Firefox is installed with Dark theme + toolbar-pinned **FoxyProxy** and **Firefox Multi-Account Containers** (without container pentest tools), plus `/etc/firefox/foxyproxy-vpn-proxies.json` (editable presets for `1080`–`1085` via **FoxyProxy -> Options -> Import**).
-  - Installs `/usr/local/bin/vpn-proxy` (`microsocks` + `socat` + `openvpn`/`wireguard-tools` inside an isolated `ip netns`) so host routes stay untouched while specific Firefox tabs/containers route through `SOCKS5 127.0.0.1:<port>`.
+  - Installs `/usr/local/bin/vpn-proxy` (`microsocks` + `socat` + `openvpn`/`wireguard-tools` inside an isolated `ip netns`) so host routes stay untouched while specific Firefox tabs/containers route through `SOCKS5 127.0.0.1:<port>`, or run `vpn-proxy shell [<port>]` (also via `Win+Shift+p` or clicking `vpn-proxy` on the bottom Waybar) to spawn an Alacritty shell confined directly inside that VPN namespace.
 
 - **[`helpers/`](./helpers/README.md)** — Standalone cross-distro utility scripts (e.g. `./helpers/touchpad-scroll.sh reverse` to make two-finger swipe move the scrollbar rather than the text).
 
@@ -143,6 +143,7 @@ container seal-golden                                       # stops kali-golden 
 | `$mod + d` | Wofi app launcher (`drun`) |
 | `$mod + Shift + d` | Wofi command runner (`run`) |
 | `$mod + p` | Quick Incus container menu (Shell or Firefox) |
+| `$mod + Shift + p` | Quick `vpn-proxy` shell menu (Wofi) |
 | `$mod + Shift + q` | Kill focused window |
 | `$mod + Arrows` or `$mod + Alt + h/j/k/l` | Focus window |
 | `$mod + Shift + Arrows` or `$mod + Alt + Shift + h/j/k/l` | Move window |

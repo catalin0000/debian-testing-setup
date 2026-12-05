@@ -30,6 +30,8 @@ Commands:
       Stop VPN proxy and tear down its namespace (default: 1080)
   status
       Show active VPN namespaces and SOCKS5 endpoints
+  shell [<port>]
+      Open an interactive shell inside netns 'vpn-<port>' (all traffic + DNS via VPN)
   test [<port>]
       Check external exit IP through 127.0.0.1:<port> (default: 1080)
 EOF
@@ -215,12 +217,16 @@ cmd_up() {
         tun_live="${tun_if} (${tun_ip})"
     fi
 
+    local netns_id=""
+    netns_id="$(ip netns exec "$ns" readlink /proc/self/ns/net 2>/dev/null || true)"
+
     cat <<EOF > "${state}/meta"
 PORT=${port}
 TYPE=${vpn_type}
 CONFIG=$(printf '%q' "$conf")
 NS=${ns}
 NS_IP=${ns_ip}
+NETNS_ID=$(printf '%q' "$netns_id")
 TUN=$(printf '%q' "${tun_live:-unknown}")
 TUN_IF=$(printf '%q' "${tun_if}")
 TUN_IP=$(printf '%q' "${tun_ip}")
@@ -435,13 +441,126 @@ cmd_test() {
     fi
 }
 
+cmd_shell() {
+    local port="${1:-}"
+    if [[ -z "$port" ]]; then
+        local active_ports=() d p pid
+        shopt -s nullglob
+        for d in "${RUN_ROOT}"/*; do
+            [[ -f "${d}/meta" && -f "${d}/socat.pid" ]] || continue
+            pid="$(<"${d}/socat.pid")"
+            [[ -n "$pid" && -d "/proc/$pid" ]] || continue
+            p="$(basename "$d")"
+            active_ports+=("$p")
+        done
+        shopt -u nullglob
+        if [[ ${#active_ports[@]} -eq 0 ]]; then
+            die "No active VPN proxies. Start one with: sudo vpn-proxy up <config> [--port 1080]"
+        elif [[ ${#active_ports[@]} -eq 1 ]]; then
+            port="${active_ports[0]}"
+        elif [[ -f "${RUN_ROOT}/1080/socat.pid" ]]; then
+            port="1080"
+        else
+            die "Multiple VPN proxies active (${active_ports[*]}). Specify one: vpn-proxy shell <port>"
+        fi
+    fi
+    [[ "$port" =~ ^[0-9]+$ ]] || die "Usage: vpn-proxy shell [<port>]"
+
+    local state="${RUN_ROOT}/${port}"
+    [[ -f "${state}/meta" && -f "${state}/socat.pid" ]] || die "No active VPN proxy on port $port."
+    local spid
+    spid="$(<"${state}/socat.pid")"
+    [[ -n "$spid" && -d "/proc/$spid" ]] || die "VPN proxy on port $port is not running."
+
+    local caller_user="${SUDO_USER:-${USER:-root}}"
+    local c_term="${TERM:-xterm-256color}"
+    local c_cterm="${COLORTERM:-}"
+    local c_wland="${WAYLAND_DISPLAY:-}"
+    local c_xdg="${XDG_RUNTIME_DIR:-}"
+    local c_dbus="${DBUS_SESSION_BUS_ADDRESS:-}"
+
+    if [[ $EUID -ne 0 ]]; then
+        exec sudo "$0" _shell_exec "$port" "$caller_user" "$c_term" "$c_cterm" "$c_wland" "$c_xdg" "$c_dbus"
+    fi
+    cmd_shell_exec "$port" "$caller_user" "$c_term" "$c_cterm" "$c_wland" "$c_xdg" "$c_dbus"
+}
+
+cmd_shell_exec() {
+    [[ $EUID -eq 0 ]] || die "Internal error: _shell_exec requires root."
+    local port="$1" target_user="$2" c_term="$3" c_cterm="$4" c_wland="$5" c_xdg="$6" c_dbus="$7"
+    local ns="vpn-${port}" state="${RUN_ROOT}/${port}"
+
+    [[ -f "${state}/meta" ]] || die "No active VPN proxy on port $port."
+    ip netns list | awk '{print $1}' | grep -qx "$ns" || die "Network namespace '$ns' not found."
+
+    local PORT="" TYPE="" CONFIG="" NS="" NS_IP="" NETNS_ID="" TUN="" TUN_IF="" TUN_IP="" TUN_V6=""
+    # shellcheck disable=SC1090
+    source "${state}/meta"
+
+    if [[ -z "${NETNS_ID:-}" ]]; then
+        NETNS_ID="$(ip netns exec "$ns" readlink /proc/self/ns/net 2>/dev/null || true)"
+        if [[ -n "$NETNS_ID" ]]; then
+            printf 'NETNS_ID=%q\n' "$NETNS_ID" >> "${state}/meta"
+        fi
+    fi
+
+    local exit_ip=""
+    [[ -f "${state}/exit_ip" ]] && exit_ip="$(<"${state}/exit_ip")"
+
+    cat <<'EOF' > "${state}/bashrc"
+[[ -r /etc/bash.bashrc ]] && source /etc/bash.bashrc
+[[ -r "$HOME/.bashrc" ]] && source "$HOME/.bashrc"
+_vpn_proxy_prompt() {
+    case "${PS1:-}" in
+        *"(vpn:${VPN_PROXY_PORT})"*) ;;
+        *) PS1="\[\033[1;36m\](vpn:${VPN_PROXY_PORT})\[\033[0m\] ${PS1:-\\u@\\h:\\w\\$ }" ;;
+    esac
+}
+_vpn_proxy_prompt
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null || true)" == "declare -a"* ]]; then
+    PROMPT_COMMAND=("_vpn_proxy_prompt" "${PROMPT_COMMAND[@]}")
+elif [[ -n "${PROMPT_COMMAND:-}" ]]; then
+    PROMPT_COMMAND="_vpn_proxy_prompt; ${PROMPT_COMMAND}"
+else
+    PROMPT_COMMAND="_vpn_proxy_prompt"
+fi
+EOF
+    chmod 0644 "${state}/bashrc"
+
+    local cfg_base=""
+    [[ -n "${CONFIG:-}" ]] && cfg_base="$(basename "$CONFIG")"
+    info "VPN shell active in netns '${ns}' (${TYPE:-vpn}${TUN_IF:+ | ${TUN_IF}}${exit_ip:+ | Exit: ${exit_ip}}${cfg_base:+ | ${cfg_base}})"
+    printf '    All TCP/UDP/ICMP/DNS traffic in this shell routes through the VPN. Type '\''exit'\'' to leave.\n'
+
+    local env_args=(
+        "TERM=${c_term}"
+        "VPN_PROXY_PORT=${port}"
+        "VPN_PROXY_NS=${ns}"
+        "VPN_PROXY_TYPE=${TYPE:-vpn}"
+        "VPN_PROXY_CFG=${cfg_base}"
+        "VPN_PROXY_EXIT_IP=${exit_ip}"
+    )
+    [[ -n "$c_cterm" ]] && env_args+=("COLORTERM=${c_cterm}")
+    [[ -n "$c_wland" ]] && env_args+=("WAYLAND_DISPLAY=${c_wland}")
+    [[ -n "$c_xdg" ]] && env_args+=("XDG_RUNTIME_DIR=${c_xdg}")
+    [[ -n "$c_dbus" ]] && env_args+=("DBUS_SESSION_BUS_ADDRESS=${c_dbus}")
+
+    if [[ -n "$target_user" && "$target_user" != "root" ]] && id "$target_user" >/dev/null 2>&1; then
+        exec ip netns exec "$ns" sudo -H -u "$target_user" env "${env_args[@]}" bash --rcfile "${state}/bashrc" -i
+    else
+        exec ip netns exec "$ns" env "${env_args[@]}" bash --rcfile "${state}/bashrc" -i
+    fi
+}
+
 cmd="${1:-}"
 shift || true
 case "$cmd" in
-    up)     cmd_up "$@" ;;
-    down)   cmd_down "$@" ;;
-    status) cmd_status ;;
-    test)   cmd_test "$@" ;;
+    up)          cmd_up "$@" ;;
+    down)        cmd_down "$@" ;;
+    status)      cmd_status ;;
+    shell)       cmd_shell "$@" ;;
+    _shell_exec) cmd_shell_exec "$@" ;;
+    test)        cmd_test "$@" ;;
     -h|--help|"") usage ;;
     *) die "Unknown command: $cmd" ;;
 esac

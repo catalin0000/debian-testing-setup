@@ -36,5 +36,6 @@ if [[ ${#ports[@]} -eq 0 ]]; then
 fi
 
 joined="$(IFS=', '; echo "${ports[*]}")"
+tooltip+=$'\n\n'"Click (or Win+Shift+p): open shell via vpn-proxy"
 jq -nc --arg text " vpn-proxy ${joined}" --arg tooltip "$tooltip" --arg class "connected" \
     '{text: $text, tooltip: $tooltip, class: $class}'

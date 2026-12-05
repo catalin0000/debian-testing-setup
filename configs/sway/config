@@ -66,6 +66,8 @@ bindsym $mod+Shift+e exec swaynag -t warning -m 'Exit Sway session?' -B 'Yes, ex
 
 # Quick Incus container menu via wofi (Shell or Firefox per container)
 bindsym $mod+p exec "$HOME/.config/sway/container-menu.sh"
+# Quick vpn-proxy shell menu via wofi
+bindsym $mod+Shift+p exec "$HOME/.config/sway/vpn-proxy-menu.sh"
 
 # Drag floating windows
 floating_modifier $mod normal

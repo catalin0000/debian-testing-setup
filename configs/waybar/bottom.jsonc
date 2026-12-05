@@ -42,6 +42,7 @@
 
   "custom/vpn-proxy": {
     "exec": "$HOME/.config/waybar/vpn-proxy-status.sh",
+    "on-click": "$HOME/.config/sway/vpn-proxy-menu.sh",
     "return-type": "json",
     "interval": 5,
     "signal": 9
