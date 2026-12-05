@@ -19,9 +19,10 @@ container gui &lt;name&gt; [cmd] | --permanent | --off
 container bridge &lt;name&gt; on|off
 container snap &lt;name&gt; [snap] | restore &lt;name&gt; [snap]
 
-<b>Clipboard &amp; Touchpad</b>
+<b>Clipboard, Touchpad &amp; Wallpapers</b>
 xclipc                    Copy stdin to host Sway clipboard
-./helpers/touchpad-scroll.sh reverse|natural</tt>
+./helpers/touchpad-scroll.sh reverse|natural
+./helpers/setup-wallpapers.sh [--next|--pull|--restore]</tt>
 EOF
 
 jq -nc --arg text "" --arg tooltip "$tooltip" \

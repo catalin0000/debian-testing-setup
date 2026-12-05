@@ -5,3 +5,4 @@ Small standalone utility scripts compatible with both Debian and Arch Sway setup
 | Script | Description | Usage |
 |---|---|---|
 | `touchpad-scroll.sh` | Switch touchpad scroll direction live & in `~/.config/sway/config` | `./helpers/touchpad-scroll.sh [traditional\|natural\|toggle\|status]` |
+| `setup-wallpapers.sh` | Clone/sync a Git wallpaper repo (`Pictures/*.{png,jpg}`) and rotate hourly via `systemd --user` | `./helpers/setup-wallpapers.sh [--next\|--pull\|--status\|--restore]` |
