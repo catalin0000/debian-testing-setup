@@ -40,7 +40,7 @@ as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recom
     xwayland waypipe wl-clipboard \
     xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk \
     pipewire pipewire-pulse wireplumber rtkit \
-    grim slurp brightnessctl brightness-udev playerctl pavucontrol \
+    grim slurp swappy brightnessctl brightness-udev playerctl pavucontrol \
     network-manager network-manager-gnome openresolv \
     lxpolkit dbus-user-session \
     fonts-jetbrains-mono fonts-font-awesome fonts-noto-color-emoji \
@@ -143,7 +143,7 @@ if [[ -n "$ACTIVE_IFACE" ]]; then
 fi
 
 log "Deploying Sway, Waybar, Wofi, Alacritty, Mako, and Swaylock configs..."
-for dir in sway waybar wofi alacritty mako swaylock environment.d gtk-3.0; do
+for dir in sway waybar wofi alacritty mako swaylock swappy environment.d gtk-3.0; do
     as_user "mkdir -p '$TARGET_HOME/.config/$dir'"
 done
 
@@ -156,7 +156,8 @@ for pair in \
     "wofi/style.css:wofi/style.css" \
     "alacritty/alacritty.toml:alacritty/alacritty.toml" \
     "mako/config:mako/config" \
-    "swaylock/config:swaylock/config"; do
+    "swaylock/config:swaylock/config" \
+    "swappy/config:swappy/config"; do
     src="$SCRIPT_DIR/configs/${pair%%:*}"
     dst="$TARGET_HOME/.config/${pair##*:}"
     as_root install -m 0644 -o "$TARGET_UID" -g "$TARGET_GID" "$src" "$dst"

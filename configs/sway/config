@@ -237,9 +237,10 @@ mode "resize" {
 }
 bindsym $mod+r mode "resize"
 
-### Screenshots (grim + slurp + wl-clipboard)
-bindsym Print exec bash -c 'mkdir -p ~/Pictures/Screenshots && f=~/Pictures/Screenshots/$(date +%Y%m%d_%H%M%S).png && grim -g "$(slurp)" - | tee "$f" | wl-copy && notify-send "Screenshot" "Saved & copied ($f)"'
+### Screenshots (grim + slurp + swappy + wl-clipboard)
+bindsym Print exec bash -c 'mkdir -p ~/Pictures/Screenshots && area=$(slurp) && grim -g "$area" - | swappy -f -'
 bindsym Shift+Print exec bash -c 'mkdir -p ~/Pictures/Screenshots && f=~/Pictures/Screenshots/$(date +%Y%m%d_%H%M%S).png && grim - | tee "$f" | wl-copy && notify-send "Screenshot" "Full screen saved ($f)"'
+bindsym Control+Print exec bash -c 'mkdir -p ~/Pictures/Screenshots && grim - | swappy -f -'
 
 ### Media & Brightness (PipeWire + brightnessctl)
 bindsym --locked XF86AudioRaiseVolume exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+

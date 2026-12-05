@@ -142,7 +142,7 @@ container seal-golden                                       # stops kali-golden 
 | `$mod + s` / `w` / `e` / `f` | Stacking / tabbed / split / fullscreen |
 | `$mod + Shift + Space` | Toggle floating |
 | `$mod + r` | Resize mode |
-| `Print` / `Shift + Print` | Area / full screenshot (`~/Pictures/Screenshots` + clipboard) |
+| `Print` / `Ctrl + Print` / `Shift + Print` | Region edit (`swappy`) / full edit / instant full screenshot (`~/Pictures/Screenshots`) |
 | `$mod + l` | Lock screen (`swaylock`) |
 | `$mod + Shift + c` | Reload Sway config |
 | `$mod + Shift + e` | Exit Sway |

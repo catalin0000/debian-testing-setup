@@ -35,7 +35,9 @@ Win + Shift + - / Win+- Move to / toggle scratchpad
 Win + r                 Resize mode (hjkl / Arrows)
 
 <b>Screenshots &amp; Media</b>
-Print / Shift + Print   Area / full screenshot</tt>
+Print                   Region crop &amp; edit (swappy)
+Shift + Print           Full screen save &amp; copy
+Ctrl + Print            Full screen edit (swappy)</tt>
 EOF
 
 jq -nc --arg text "" --arg tooltip "$tooltip" \
