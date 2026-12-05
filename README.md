@@ -134,7 +134,7 @@ container seal-golden                                       # stops kali-golden 
 | `$mod + Return` | Alacritty terminal |
 | `$mod + d` | Wofi app launcher (`drun`) |
 | `$mod + Shift + d` | Wofi command runner (`run`) |
-| `$mod + p` | Quick Incus container shell picker |
+| `$mod + p` | Quick Incus container menu (Shell or Firefox) |
 | `$mod + Shift + q` | Kill focused window |
 | `$mod + Arrows` or `$mod + Alt + h/j/k/l` | Focus window |
 | `$mod + Shift + Arrows` or `$mod + Alt + Shift + h/j/k/l` | Move window |

@@ -163,6 +163,9 @@ for pair in \
     as_root install -m 0644 -o "$TARGET_UID" -g "$TARGET_GID" "$src" "$dst"
 done
 as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
+    "$SCRIPT_DIR/configs/sway/container-menu.sh" \
+    "$TARGET_HOME/.config/sway/container-menu.sh"
+as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
     "$SCRIPT_DIR/configs/waybar/net-status.sh" \
     "$TARGET_HOME/.config/waybar/net-status.sh"
 as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \

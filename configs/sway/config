@@ -64,8 +64,8 @@ bindsym $mod+l exec swaylock -f
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaynag -t warning -m 'Exit Sway session?' -B 'Yes, exit' 'swaymsg exit'
 
-# Quick Incus container shell launcher via wofi
-bindsym $mod+p exec bash -c 'c=$(container ls --names 2>/dev/null | wofi --dmenu --prompt "Container shell"); [ -n "$c" ] && alacritty -e container shell "$c"'
+# Quick Incus container menu via wofi (Shell or Firefox per container)
+bindsym $mod+p exec "$HOME/.config/sway/container-menu.sh"
 
 # Drag floating windows
 floating_modifier $mod normal

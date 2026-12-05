@@ -7,7 +7,7 @@ read -r -d '' tooltip <<'EOF' || true
 <b>Launch &amp; Session</b>
 Win + Enter             Terminal (Alacritty)
 Win + d / Shift + d     App launcher / run (Wofi)
-Win + p                 Container shell picker
+Win + p                 Container menu (Shell / Firefox)
 Win + Shift + q         Kill focused window
 Win + l                 Lock screen (swaylock)
 Win + Shift + c         Reload Sway config
