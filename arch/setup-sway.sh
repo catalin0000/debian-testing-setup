@@ -137,6 +137,9 @@ as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
     "$ROOT_DIR/configs/waybar/keybindings-info.sh" \
     "$TARGET_HOME/.config/waybar/keybindings-info.sh"
 as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
+    "$ROOT_DIR/configs/waybar/tips-info.sh" \
+    "$TARGET_HOME/.config/waybar/tips-info.sh"
+as_root install -m 0755 -o "$TARGET_UID" -g "$TARGET_GID" \
     "$ROOT_DIR/configs/waybar/window-title.sh" \
     "$TARGET_HOME/.config/waybar/window-title.sh"
 

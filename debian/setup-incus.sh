@@ -286,6 +286,9 @@ GUIEOF
         if [ -x /usr/bin/firefox-esr ] && [ ! -e /usr/bin/firefox ] && [ ! -e /usr/local/bin/firefox ]; then
             ln -s /usr/bin/firefox-esr /usr/local/bin/firefox
         fi
+        if [ -x /usr/bin/ping ]; then
+            setcap cap_net_raw+ep /usr/bin/ping 2>/dev/null || chmod u+s /usr/bin/ping 2>/dev/null || true
+        fi
         for rc in /etc/bash.bashrc /etc/skel/.bashrc /home/kali/.bashrc /root/.bashrc; do
             touch "$rc"
             grep -q "work-history.sh" "$rc" || echo "[ -r /etc/profile.d/work-history.sh ] && . /etc/profile.d/work-history.sh" >> "$rc"

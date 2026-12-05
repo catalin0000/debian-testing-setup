@@ -19,6 +19,7 @@
     "pulseaudio",
     "battery",
     "custom/info",
+    "custom/tips",
     "tray"
   ],
 
@@ -85,6 +86,11 @@
 
   "custom/info": {
     "exec": "$HOME/.config/waybar/keybindings-info.sh",
+    "return-type": "json"
+  },
+
+  "custom/tips": {
+    "exec": "$HOME/.config/waybar/tips-info.sh",
     "return-type": "json"
   },
 

@@ -70,3 +70,6 @@ enum4linux-ng
 smbclient
 ldap-utils
 nfs-common
+
+# --- Randoms ---
+libimage-exiftool-perl

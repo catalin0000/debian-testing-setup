@@ -72,6 +72,7 @@ window#waybar {
 #clock,
 #custom-containers,
 #custom-info,
+#custom-tips,
 #custom-vpn-proxy,
 #custom-vpn,
 #backlight,
@@ -102,6 +103,11 @@ window#waybar {
 
 #custom-info {
   color: #89b4fa;
+  padding: 0 11px;
+}
+
+#custom-tips {
+  color: #f9e2af;
   padding: 0 11px;
 }
 
