@@ -2,6 +2,8 @@
 set -euo pipefail
 
 RUN_ROOT="/run/vpn-proxy"
+ETC_ROOT="/etc/vpn-proxy"
+UNIT_TMPL="/etc/systemd/system/vpn-proxy@.service"
 NETNS_DIR="/etc/netns"
 NFT_TABLE="vpn_proxy"
 
@@ -24,12 +26,13 @@ Run OpenVPN or WireGuard inside an isolated Linux network namespace and expose
 a local SOCKS5 proxy on 127.0.0.1:<port> so host routing stays untouched.
 
 Commands:
-  up <config.ovpn|wg.conf> [--port 1080] [--dns <ip>]
+  up <config.ovpn|wg.conf> [--port 1080] [--dns <ip>] [--service]
       Start VPN inside netns 'vpn-<port>' and expose SOCKS5 on 127.0.0.1:<port>
-  down [<port>|all]
-      Stop VPN proxy and tear down its namespace (default: 1080)
+      (--service / service enables vpn-proxy@<port>.service to auto-start on boot)
+  down [<port>|all] [--disable]
+      Stop VPN proxy and tear down its namespace (default: 1080; --disable turns off boot service)
   status
-      Show active VPN namespaces and SOCKS5 endpoints
+      Show active VPN namespaces, SOCKS5 endpoints, and boot service state
   shell [<port>]
       Open an interactive shell inside netns 'vpn-<port>' (all traffic + DNS via VPN)
   test [<port>]
@@ -133,25 +136,87 @@ teardown_port() {
     pkill -RTMIN+9 waybar 2>/dev/null || true
 }
 
+install_systemd_template() {
+    cat <<'EOF' > "$UNIT_TMPL"
+[Unit]
+Description=VPN Proxy namespace and SOCKS5 endpoint (port %i)
+After=network-online.target nss-lookup.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/vpn-proxy _service-up %i
+ExecStop=/usr/local/bin/vpn-proxy down %i
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    chmod 0644 "$UNIT_TMPL"
+}
+
 cmd_up() {
     [[ $EUID -eq 0 ]] || { exec sudo "$0" up "$@"; }
 
-    local conf="" port="1080" custom_dns=""
+    local conf="" port="1080" custom_dns="" as_service=0 auth_file=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --port) port="${2:-}"; shift ;;
-            --dns)  custom_dns="${2:-}"; shift ;;
+            --port)      port="${2:-}"; shift ;;
+            --dns)       custom_dns="${2:-}"; shift ;;
+            --auth-file) auth_file="${2:-}"; shift ;;
+            --service)   as_service=1 ;;
+            service)
+                if [[ -n "$conf" ]]; then
+                    as_service=1
+                else
+                    conf="$1"
+                fi
+                ;;
             -*) die "Unknown flag: $1" ;;
             *) [[ -z "$conf" ]] && conf="$1" || die "Unexpected argument: $1" ;;
         esac
         shift
     done
 
-    [[ -n "$conf" ]] || die "Usage: vpn-proxy up <config.ovpn|wg.conf> [--port 1080] [--dns <ip>]"
+    [[ -n "$conf" ]] || die "Usage: vpn-proxy up <config.ovpn|wg.conf> [--port 1080] [--dns <ip>] [--service]"
     [[ -f "$conf" ]] || die "Config file not found: $conf"
     [[ "$port" =~ ^[0-9]+$ && "$port" -ge 1024 && "$port" -le 65535 ]] || die "Invalid port: $port"
 
     conf="$(realpath "$conf")"
+
+    if [[ "$as_service" -eq 1 ]]; then
+        command -v systemctl >/dev/null 2>&1 || die "systemctl not found; cannot enable persistent service."
+        mkdir -p "$ETC_ROOT"
+        chmod 0700 "$ETC_ROOT"
+
+        # If OpenVPN uses interactive auth-user-pass, prompt once now and save 0600 credentials for boot
+        local saved_auth=""
+        if ! (grep -qE '^[[:space:]]*\[Interface\]' "$conf" && grep -qE '^[[:space:]]*PrivateKey[[:space:]]*=' "$conf"); then
+            if grep -Eq '^[[:space:]]*auth-user-pass[[:space:]]*(#.*)?$' "$conf"; then
+                local u p
+                read -r -p "OpenVPN username (saved 0600 for boot service): " u
+                read -rs -p "OpenVPN password: " p
+                echo ""
+                saved_auth="${ETC_ROOT}/${port}.auth"
+                printf '%s\n%s\n' "$u" "$p" > "$saved_auth"
+                chmod 0600 "$saved_auth"
+            fi
+        fi
+
+        cat <<EOF > "${ETC_ROOT}/${port}.conf"
+CONF=$(printf '%q' "$conf")
+DNS=$(printf '%q' "$custom_dns")
+AUTH_FILE=$(printf '%q' "$saved_auth")
+EOF
+        chmod 0600 "${ETC_ROOT}/${port}.conf"
+
+        install_systemd_template
+        systemctl daemon-reload
+        systemctl enable "vpn-proxy@${port}.service"
+        info "Starting and persisting vpn-proxy@${port}.service across reboots..."
+        exec systemctl restart "vpn-proxy@${port}.service"
+    fi
+
     local ns="vpn-${port}" state="${RUN_ROOT}/${port}"
     local slot=$(( port % 250 ))
     local net_prefix="10.200.${slot}"
@@ -194,7 +259,7 @@ cmd_up() {
     else
         vpn_type="openvpn"
         command -v openvpn >/dev/null 2>&1 || die "openvpn not installed."
-        start_openvpn "$conf" "$ns" "$state"
+        start_openvpn "$conf" "$ns" "$state" "$auth_file"
     fi
 
     info "Starting SOCKS5 proxy on 127.0.0.1:${port} -> ${ns}..."
@@ -334,10 +399,13 @@ start_wireguard() {
 }
 
 start_openvpn() {
-    local conf="$1" ns="$2" state="$3"
-    local extra_opts=()
+    local conf="$1" ns="$2" state="$3" auth_file="${4:-}"
+    local extra_opts=() temp_auth=0
 
-    if grep -Eq '^[[:space:]]*auth-user-pass[[:space:]]*(#.*)?$' "$conf"; then
+    if [[ -n "$auth_file" ]]; then
+        [[ -r "$auth_file" ]] || die "Auth file not readable: $auth_file"
+        extra_opts+=(--auth-user-pass "$auth_file")
+    elif grep -Eq '^[[:space:]]*auth-user-pass[[:space:]]*(#.*)?$' "$conf"; then
         local u p
         read -r -p "OpenVPN username: " u
         read -rs -p "OpenVPN password: " p
@@ -345,6 +413,7 @@ start_openvpn() {
         printf '%s\n%s\n' "$u" "$p" > "${state}/auth"
         chmod 0600 "${state}/auth"
         extra_opts+=(--auth-user-pass "${state}/auth")
+        temp_auth=1
     fi
 
     local conf_dir
@@ -371,7 +440,7 @@ start_openvpn() {
         fi
         sleep 0.5
     done
-    rm -f "${state}/auth"
+    [[ "$temp_auth" -eq 1 ]] && rm -f "${state}/auth" || true
 
     if [[ "$connected" -ne 1 ]]; then
         tail -n 20 "${state}/openvpn.log" >&2 2>/dev/null || true
@@ -379,27 +448,98 @@ start_openvpn() {
     fi
 }
 
+cmd_service_up() {
+    [[ $EUID -eq 0 ]] || die "Internal error: _service-up requires root."
+    local port="${1:-}"
+    [[ "$port" =~ ^[0-9]+$ ]] || die "Invalid port for _service-up: $port"
+    local svc_conf="${ETC_ROOT}/${port}.conf"
+    [[ -f "$svc_conf" ]] || die "Service config not found: $svc_conf"
+
+    local CONF="" DNS="" AUTH_FILE=""
+    # shellcheck disable=SC1090
+    source "$svc_conf"
+    [[ -n "$CONF" ]] || die "CONF missing in $svc_conf"
+
+    # Wait briefly on boot for host default route (e.g. Wi-Fi DHCP) before dialing VPN
+    local i
+    for i in $(seq 1 30); do
+        if ip -4 route show default 2>/dev/null | grep -q '^default'; then
+            break
+        fi
+        sleep 1
+    done
+
+    local args=("$CONF" --port "$port")
+    [[ -n "$DNS" ]] && args+=(--dns "$DNS")
+    [[ -n "$AUTH_FILE" ]] && args+=(--auth-file "$AUTH_FILE")
+    cmd_up "${args[@]}"
+}
+
+disable_port_service() {
+    local port="$1"
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl disable "vpn-proxy@${port}.service" 2>/dev/null || true
+    fi
+    rm -f "${ETC_ROOT}/${port}.conf" "${ETC_ROOT}/${port}.auth"
+}
+
+stop_one_port() {
+    local port="$1" disable_svc="$2"
+    if [[ -z "${INVOCATION_ID:-}" ]] && command -v systemctl >/dev/null 2>&1 \
+       && systemctl is-active --quiet "vpn-proxy@${port}.service" 2>/dev/null; then
+        systemctl stop "vpn-proxy@${port}.service"
+    elif [[ -d "${RUN_ROOT}/${port}" ]] || ip netns list | awk '{print $1}' | grep -qx "vpn-${port}"; then
+        teardown_port "$port"
+    fi
+    if [[ "$disable_svc" -eq 1 ]]; then
+        disable_port_service "$port"
+        info "Stopped VPN proxy on port $port and disabled boot service."
+    elif command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet "vpn-proxy@${port}.service" 2>/dev/null; then
+        info "Stopped VPN proxy on port $port (boot service still enabled; pass '--disable' to turn it off)."
+    else
+        info "Stopped VPN proxy on port $port."
+    fi
+}
+
 cmd_down() {
     [[ $EUID -eq 0 ]] || { exec sudo "$0" down "$@"; }
-    local target="${1:-1080}"
+    local target="" disable_svc=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --disable|disable) disable_svc=1 ;;
+            -*) die "Unknown flag: $1" ;;
+            *) [[ -z "$target" ]] && target="$1" || die "Unexpected argument: $1" ;;
+        esac
+        shift
+    done
+    target="${target:-1080}"
+
     if [[ "$target" == "all" ]]; then
+        local -A seen=()
+        local any=0 d p
         shopt -s nullglob
-        local d any=0
         for d in "${RUN_ROOT}"/*; do
-            any=1
-            local p
             p="$(basename "$d")"
-            teardown_port "$p"
-            info "Stopped VPN proxy on port $p."
+            [[ "$p" =~ ^[0-9]+$ ]] && seen["$p"]=1
         done
+        if [[ "$disable_svc" -eq 1 ]]; then
+            for d in "${ETC_ROOT}"/*.conf; do
+                p="$(basename "$d" .conf)"
+                [[ "$p" =~ ^[0-9]+$ ]] && seen["$p"]=1
+            done
+        fi
         shopt -u nullglob
+        for p in "${!seen[@]}"; do
+            any=1
+            stop_one_port "$p" "$disable_svc"
+        done
         [[ "$any" -eq 1 ]] || info "No active VPN proxies."
         return 0
     fi
-    [[ "$target" =~ ^[0-9]+$ ]] || die "Usage: vpn-proxy down [<port>|all]"
-    if [[ -d "${RUN_ROOT}/${target}" ]] || ip netns list | awk '{print $1}' | grep -qx "vpn-${target}"; then
-        teardown_port "$target"
-        info "Stopped VPN proxy on port $target."
+    [[ "$target" =~ ^[0-9]+$ ]] || die "Usage: vpn-proxy down [<port>|all] [--disable]"
+    if [[ -d "${RUN_ROOT}/${target}" ]] || ip netns list | awk '{print $1}' | grep -qx "vpn-${target}" \
+       || { [[ "$disable_svc" -eq 1 ]] && [[ -f "${ETC_ROOT}/${target}.conf" ]]; }; then
+        stop_one_port "$target" "$disable_svc"
     else
         info "No active VPN proxy on port $target."
     fi
@@ -408,20 +548,34 @@ cmd_down() {
 cmd_status() {
     shopt -s nullglob
     local d found=0
+    local -A active_ports=()
     for d in "${RUN_ROOT}"/*; do
         [[ -f "${d}/meta" ]] || continue
         found=1
         local PORT="" TYPE="" CONFIG="" NS="" NS_IP="" TUN=""
         # shellcheck disable=SC1090
         source "${d}/meta"
-        local tun_info=""
+        active_ports["$PORT"]=1
+        local tun_info="" svc_note=""
         if [[ $EUID -eq 0 ]]; then
             tun_info="$(ip netns exec "$NS" ip -4 -br addr show 2>/dev/null | awk '$1 ~ /^(tun|tap|wg)/ {print $1 " (" $3 ")"; exit}' || true)"
         else
             tun_info="$(sudo -n ip netns exec "$NS" ip -4 -br addr show 2>/dev/null | awk '$1 ~ /^(tun|tap|wg)/ {print $1 " (" $3 ")"; exit}' || true)"
         fi
         [[ -n "$tun_info" ]] || tun_info="${TUN:-unknown}"
-        printf '127.0.0.1:%-6s %-10s %-24s %s\n' "$PORT" "$TYPE" "$tun_info" "$CONFIG"
+        if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet "vpn-proxy@${PORT}.service" 2>/dev/null; then
+            svc_note=" [service:enabled]"
+        fi
+        printf '127.0.0.1:%-6s %-10s %-24s %s%s\n' "$PORT" "$TYPE" "$tun_info" "$CONFIG" "$svc_note"
+    done
+    for d in "${ETC_ROOT}"/*.conf; do
+        local p
+        p="$(basename "$d" .conf)"
+        [[ -z "${active_ports[$p]:-}" ]] || continue
+        if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet "vpn-proxy@${p}.service" 2>/dev/null; then
+            found=1
+            printf '127.0.0.1:%-6s %-10s %-24s [stopped, service:enabled]\n' "$p" "-" "-"
+        fi
     done
     shopt -u nullglob
     [[ "$found" -eq 1 ]] || echo "No active VPN proxies."
@@ -556,6 +710,7 @@ cmd="${1:-}"
 shift || true
 case "$cmd" in
     up)          cmd_up "$@" ;;
+    _service-up) cmd_service_up "$@" ;;
     down)        cmd_down "$@" ;;
     status)      cmd_status ;;
     shell)       cmd_shell "$@" ;;

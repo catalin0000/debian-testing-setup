@@ -34,7 +34,8 @@ cat <<'EOF'
 Next steps:
   1. Start a split-tunnel VPN proxy (does not alter host routes):
        sudo vpn-proxy up /path/to/vpn.ovpn
-       # or WireGuard: sudo vpn-proxy up /path/to/wg0.conf --port 1080
+       # WireGuard or persistent across reboots:
+       # sudo vpn-proxy up /path/to/wg0.conf --port 1080 --service
   2. Test exit IP through the proxy:
        vpn-proxy test 1080
   3. Open a shell confined to that VPN namespace (all traffic + DNS routed via VPN):

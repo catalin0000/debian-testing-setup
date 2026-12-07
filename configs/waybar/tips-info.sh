@@ -9,9 +9,9 @@ sudo openvpn --disable-dco --config vpn.ovpn
   <i>or add 'disable-dco' inside the .ovpn file</i>
 
 <b>Split-Tunnel VPN Proxy (Host)</b>
-sudo vpn-proxy up &lt;cfg&gt; [--port 1080]
+sudo vpn-proxy up &lt;cfg&gt; [--port 1080] [--service]
 vpn-proxy shell [port]    <i>Win+Shift+p / bottom bar</i>
-vpn-proxy test [port]     sudo vpn-proxy down [port|all]
+vpn-proxy test [port]     sudo vpn-proxy down [port|all] [--disable]
 
 <b>Incus Containers (Kali)</b>
 container new &lt;name&gt; [--vm] [--bridge]
