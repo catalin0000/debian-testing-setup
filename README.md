@@ -70,7 +70,7 @@ Log out or reboot into the **greetd + gtkgreet** graphical login screen to start
   - Ensures host Firefox is installed with Dark theme + toolbar-pinned **FoxyProxy** and **Firefox Multi-Account Containers** (without container pentest tools), plus `/etc/firefox/foxyproxy-vpn-proxies.json` (editable presets for `1080`–`1085` via **FoxyProxy -> Options -> Import**).
   - Installs `/usr/local/bin/vpn-proxy` (`microsocks` + `socat` + `openvpn`/`wireguard-tools` inside an isolated `ip netns`) so host routes stay untouched while specific Firefox tabs/containers route through `SOCKS5 127.0.0.1:<port>`, or run `vpn-proxy shell [<port>]` (also via `Win+Shift+p` or clicking `vpn-proxy` on the bottom Waybar) to spawn an Alacritty shell confined directly inside that VPN namespace.
 
-- **[`helpers/`](./helpers/README.md)** — Standalone cross-distro utility scripts (`./helpers/touchpad-scroll.sh` for scroll direction; `./helpers/setup-wallpapers.sh` to clone a wallpaper Git repo and rotate PNG/JPG backgrounds every hour).
+- **[`helpers/`](./helpers/README.md)** — Standalone cross-distro utility scripts (`./helpers/touchpad-scroll.sh` for scroll direction; `./helpers/setup-wallpapers.sh` to clone a wallpaper Git repo and rotate PNG/JPG backgrounds every hour; `./helpers/cleanup-x11-wm.sh` to remove an existing X11 WM/DE/display manager before running `setup-sway.sh`).
 
 ---
 
