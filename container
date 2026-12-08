@@ -258,17 +258,23 @@ cmd_shell() {
     [[ -n "$name" ]] || die "Usage: container shell <name> [--root]"
 
     ensure_running "$name"
+    local exec_env=()
+    if [[ -n "${TERM:-}" && "$TERM" != "xterm-256color" ]] \
+       && ! incus_ni exec "$name" -- infocmp "$TERM" >/dev/null 2>&1; then
+        exec_env+=(--env "TERM=xterm-256color")
+    fi
+
     if [[ "$as_root" -eq 1 ]]; then
-        incus_cmd exec "$name" -- bash -l
+        incus_cmd exec "$name" "${exec_env[@]+"${exec_env[@]}"}" -- bash -l
     else
         if incus_ni exec "$name" -- id "$CONTAINER_USER" >/dev/null 2>&1; then
             local shell_bin="/bin/bash"
             if incus_ni exec "$name" -- test -x /bin/zsh; then
                 shell_bin="/bin/zsh"
             fi
-            incus_cmd exec "$name" -- su - "$CONTAINER_USER" -s "$shell_bin"
+            incus_cmd exec "$name" "${exec_env[@]+"${exec_env[@]}"}" -- su - "$CONTAINER_USER" -s "$shell_bin"
         else
-            incus_cmd exec "$name" -- bash -l
+            incus_cmd exec "$name" "${exec_env[@]+"${exec_env[@]}"}" -- bash -l
         fi
     fi
 }
