@@ -8,6 +8,10 @@
       "layout.css.prefers-color-scheme.content-override": {
         "Value": 0,
         "Status": "default"
+      },
+      "network.proxy.allow_hijacking_localhost": {
+        "Value": true,
+        "Status": "default"
       }
     },
     "ExtensionSettings": {
