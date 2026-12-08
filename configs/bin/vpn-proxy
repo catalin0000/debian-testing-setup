@@ -30,7 +30,9 @@ Commands:
       Start VPN inside netns 'vpn-<port>' and expose SOCKS5 on 127.0.0.1:<port>
       (--service / service enables vpn-proxy@<port>.service to auto-start on boot)
   down [<port>|all] [--disable]
-      Stop VPN proxy and tear down its namespace (default: 1080; --disable turns off boot service)
+      Stop VPN proxy and tear down its namespace (default: 1080; --disable deletes boot service config)
+  service <start|stop|restart|enable|disable|remove|status|logs> [<port>]
+      Manage persisted vpn-proxy@<port>.service without re-specifying the VPN config
   status
       Show active VPN namespaces, SOCKS5 endpoints, and boot service state
   shell [<port>]
@@ -726,6 +728,124 @@ cmd_unexpose() {
     fi
 }
 
+resolve_service_port() {
+    local port="${1:-}"
+    if [[ -n "$port" ]]; then
+        [[ "$port" =~ ^[0-9]+$ ]] || die "Invalid port: $port"
+        printf '%s\n' "$port"
+        return 0
+    fi
+    local cfgs=() f
+    shopt -s nullglob
+    for f in "${ETC_ROOT}"/*.conf; do
+        cfgs+=("$(basename "$f" .conf)")
+    done
+    shopt -u nullglob
+    if [[ ${#cfgs[@]} -eq 1 ]]; then
+        printf '%s\n' "${cfgs[0]}"
+    elif [[ -f "${ETC_ROOT}/1080.conf" ]]; then
+        printf '%s\n' "1080"
+    elif [[ ${#cfgs[@]} -eq 0 ]]; then
+        die "No persisted vpn-proxy services configured. Create one with: sudo vpn-proxy up <config> [--port 1080] --service"
+    else
+        die "Multiple persisted services exist (${cfgs[*]}). Specify port: vpn-proxy service <action> <port>"
+    fi
+}
+
+cmd_service() {
+    command -v systemctl >/dev/null 2>&1 || die "systemctl not found."
+    local arg1="${1:-}" arg2="${2:-}" action="" port=""
+    if [[ "$arg1" =~ ^[0-9]+$ && -n "$arg2" ]]; then
+        port="$arg1"
+        action="$arg2"
+    else
+        action="${arg1:-status}"
+        port="$arg2"
+    fi
+
+    case "$action" in
+        start|stop|restart|enable|disable|remove)
+            [[ $EUID -eq 0 ]] || exec sudo "$0" service "$@"
+            port="$(resolve_service_port "$port")"
+            local unit="vpn-proxy@${port}.service"
+            case "$action" in
+                start|restart|enable)
+                    [[ -f "${ETC_ROOT}/${port}.conf" ]] \
+                        || die "No persisted config for port $port (${ETC_ROOT}/${port}.conf). Run: sudo vpn-proxy up <config> --port ${port} --service"
+                    [[ -f "$UNIT_TMPL" ]] || { install_systemd_template; systemctl daemon-reload; }
+                    ;;
+            esac
+            case "$action" in
+                start)
+                    info "Starting ${unit}..."
+                    systemctl start "$unit"
+                    ;;
+                stop)
+                    info "Stopping ${unit}..."
+                    systemctl stop "$unit"
+                    ;;
+                restart)
+                    info "Restarting ${unit}..."
+                    systemctl restart "$unit"
+                    ;;
+                enable)
+                    systemctl enable "$unit"
+                    info "Enabled ${unit} on boot."
+                    ;;
+                disable)
+                    systemctl disable --now "$unit" 2>/dev/null || systemctl disable "$unit"
+                    info "Disabled ${unit} on boot (config kept in ${ETC_ROOT}/${port}.conf)."
+                    ;;
+                remove)
+                    systemctl stop "$unit" 2>/dev/null || true
+                    disable_port_service "$port"
+                    info "Removed ${unit} and ${ETC_ROOT}/${port}.conf."
+                    ;;
+            esac
+            ;;
+        status)
+            if [[ $EUID -ne 0 && -d "$ETC_ROOT" && ! -r "$ETC_ROOT" ]]; then
+                exec sudo "$0" service "$@"
+            fi
+            if [[ -n "$port" ]]; then
+                [[ "$port" =~ ^[0-9]+$ ]] || die "Invalid port: $port"
+                systemctl status "vpn-proxy@${port}.service" --no-pager || true
+            else
+                shopt -s nullglob
+                local f found=0
+                for f in "${ETC_ROOT}"/*.conf; do
+                    found=1
+                    local p CONF="" DNS="" AUTH_FILE=""
+                    p="$(basename "$f" .conf)"
+                    # shellcheck disable=SC1090
+                    source "$f"
+                    local en act
+                    en="$(systemctl is-enabled "vpn-proxy@${p}.service" 2>/dev/null || true)"
+                    act="$(systemctl is-active "vpn-proxy@${p}.service" 2>/dev/null || true)"
+                    [[ -n "$en" ]] || en="disabled"
+                    [[ -n "$act" ]] || act="inactive"
+                    printf 'vpn-proxy@%-5s %-10s %-10s %s\n' "${p}" "${act}" "${en}" "${CONF:-unknown}"
+                done
+                shopt -u nullglob
+                [[ "$found" -eq 1 ]] || echo "No persisted vpn-proxy services configured."
+            fi
+            ;;
+        logs)
+            if [[ $EUID -ne 0 && -d "$ETC_ROOT" && ! -r "$ETC_ROOT" ]]; then
+                exec sudo "$0" service "$@"
+            fi
+            port="$(resolve_service_port "$port")"
+            if [[ $EUID -ne 0 ]] && ! journalctl -u "vpn-proxy@${port}.service" -n 1 >/dev/null 2>&1; then
+                exec sudo "$0" service "$@"
+            fi
+            journalctl -u "vpn-proxy@${port}.service" -n 50 --no-pager
+            ;;
+        *)
+            die "Usage: vpn-proxy service <start|stop|restart|enable|disable|remove|status|logs> [<port>]"
+            ;;
+    esac
+}
+
 cmd_shell() {
     local port="${1:-}"
     if [[ -z "$port" ]]; then
@@ -845,6 +965,7 @@ shift || true
 case "$cmd" in
     up)          cmd_up "$@" ;;
     _service-up) cmd_service_up "$@" ;;
+    service)     cmd_service "$@" ;;
     down)        cmd_down "$@" ;;
     status)      cmd_status ;;
     shell)       cmd_shell "$@" ;;
