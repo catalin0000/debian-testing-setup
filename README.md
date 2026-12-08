@@ -62,7 +62,7 @@ Log out or reboot into the **greetd + gtkgreet** graphical login screen to start
     - `lan-bridge`: Bridges `eth0` onto host `br0` (`br0` is **not** kept up permanently; `container` creates and tears it down on-demand).
     - `gui-wayland`: Maps host user UID/GID (e.g. `1000` ↔ `1000`) and passes `/dev/dri` GPU devices when available, plus configures `/etc/subuid` and `/etc/subgid`.
   - **Isolation model:** All Incus containers run **unprivileged** (`security.privileged` is not enabled — container `root` UID `0` maps to an unprivileged host subuid such as `1000000`). Only the non-root host user UID/GID maps 1:1 to container user `kali` (`raw.idmap`) for `waypipe` sockets and GPU access, while `/work/<name>` binds use idmapped `shift: true` mounts. Use `container new <name> --vm` when full QEMU/KVM kernel isolation is desired.
-  - When `container new <name>` creates an instance, it automatically creates `/work/<name>` on the host and mounts it read-write inside the container at both `/home/kali/<name>` and `/root/<name>` (preserved on `container rm` unless `--purge-work` is passed). Inside containers, bash `history` uses human-readable timestamps (`HISTTIMEFORMAT="%F %T "`), commands log to `/work/<name>/history_<user>.log`, and `xclipc` copies straight to the host Sway clipboard (via `wl-copy` under Waypipe or OSC 52 in plain terminal shells).
+  - When `container new <name>` creates an instance, it automatically creates `/work/<name>` on the host and mounts it read-write inside the container at both `/home/kali/<name>` and `/root/<name>` (preserved on `container rm` unless `--purge-work` is passed), and syncs your host `~/.ssh` keys & `config` into `/home/kali/.ssh` (`--no-ssh` to skip; refresh anytime with `container sync-ssh <name>`). Inside containers, bash `history` uses human-readable timestamps (`HISTTIMEFORMAT="%F %T "`), commands log to `/work/<name>/history_<user>.log`, and `xclipc` (plus `micro-clip` for `micro` editor) copy straight to the host Sway clipboard (via `wl-copy` under Waypipe or OSC 52 in plain terminal shells).
   - Builds **`kali-golden`** from `images:kali/current` using [`tools.txt`](./tools.txt) (plus Dark-theme `firefox-esr` with offline-cached, toolbar-pinned FoxyProxy, Wappalyzer, Cookie-Editor, HackTools, and Multi-Account Containers), creates snapshot `kali-golden/clean`, and installs `/usr/local/bin/container`.
   - Supports `--rebuild-golden` (recreate `kali-golden`), `--minimal` (minimal base packages for fast testing), `--update-hooks` (sync shell/history/`xclipc`/Firefox hooks into existing containers), and `--skip-golden` (update profiles/CLI only).
 
@@ -77,8 +77,9 @@ Log out or reboot into the **greetd + gtkgreet** graphical login screen to start
 ## 3. `container` CLI Usage
 
 ```text
-container new <name> [--vm] [--bridge]   CoW clone from kali-golden/clean & open shell (NAT default; --no-shell to skip)
+container new <name> [--vm] [--bridge]   CoW clone from kali-golden/clean & open shell (NAT default; --no-shell, --no-ssh)
 container [shell] <name> [--root]        Open interactive shell (auto-starts if stopped)
+container sync-ssh <name>                Refresh host ~/.ssh keys & config into container /home/kali/.ssh
 container gui <name> [cmd...]            Launch GUI app via waypipe + Xwayland (default: firefox-esr)
 container gui <name> --permanent|--off   Keep persistent waypipe tunnel so you can run GUI apps from shell
 container bridge <name> on|off           Toggle lan-bridge (creates/removes host br0 on-demand)

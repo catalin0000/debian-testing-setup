@@ -15,6 +15,7 @@ vpn-proxy test [port]     sudo vpn-proxy down [port|all] [--disable]
 
 <b>Incus Containers (Kali)</b>
 container new &lt;name&gt; [--vm] [--bridge]
+container sync-ssh &lt;name&gt;     <i>Refresh host ~/.ssh keys/config</i>
 container gui &lt;name&gt; [cmd] | --permanent | --off
 container bridge &lt;name&gt; on|off
 container snap &lt;name&gt; [snap] | restore &lt;name&gt; [snap]

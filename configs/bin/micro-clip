@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Clipboard helper automatically invoked by 'micro' ("clipboard": "external"):
+# - Under Wayland/X11 (e.g. 'container gui --permanent'): delegates to wl-copy/wl-paste or xclip.
+# - Under headless container shells: keeps an internal cache for micro Ctrl+V paste AND
+#   forwards 'clipboard' copies to the host terminal clipboard via OSC 52.
+
+mode="${1:--i}"
+sel="${2:-clipboard}"
+
+if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v wl-copy >/dev/null 2>&1 && command -v wl-paste >/dev/null 2>&1; then
+    args=()
+    [[ "$sel" == "primary" ]] && args+=(--primary)
+    if [[ "$mode" == "-o" ]]; then
+        exec wl-paste --no-newline "${args[@]+"${args[@]}"}"
+    else
+        exec wl-copy "${args[@]+"${args[@]}"}"
+    fi
+fi
+
+if [[ -n "${DISPLAY:-}" ]] && command -v xclip >/dev/null 2>&1; then
+    if [[ "$mode" == "-o" ]]; then
+        exec xclip -o -selection "$sel"
+    else
+        exec xclip -i -selection "$sel"
+    fi
+fi
+
+cache="/tmp/.micro-clip-$(id -u)-${sel}"
+
+if [[ "$mode" == "-o" ]]; then
+    if [[ -r "$cache" ]]; then
+        base64 -d "$cache" 2>/dev/null || true
+    fi
+    exit 0
+fi
+
+payload="$(base64 | tr -d '\r\n')"
+umask 077
+printf '%s' "$payload" > "$cache"
+
+if [[ "$sel" == "clipboard" && -n "$payload" ]]; then
+    if ( : > /dev/tty ) 2>/dev/null; then
+        if [[ -n "${TMUX:-}" ]]; then
+            printf '\033Ptmux;\033\033]52;c;%s\a\033\\' "$payload" > /dev/tty
+        else
+            printf '\033]52;c;%s\a' "$payload" > /dev/tty
+        fi
+    fi
+fi

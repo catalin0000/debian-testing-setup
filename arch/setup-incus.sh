@@ -300,6 +300,22 @@ GUIEOF
         as_root incus file push --uid 0 --gid 0 --mode 0755 \
             "$ROOT_DIR/configs/bin/xclipc" "${inst}/usr/local/bin/xclipc" </dev/null
     fi
+    if [[ -f "$ROOT_DIR/configs/bin/micro-clip" ]]; then
+        as_root incus file push --uid 0 --gid 0 --mode 0755 \
+            "$ROOT_DIR/configs/bin/micro-clip" "${inst}/usr/local/bin/micro-clip" </dev/null
+    fi
+    if [[ -f "$ROOT_DIR/configs/micro/settings.json" ]]; then
+        as_root incus exec "$inst" -- mkdir -p /etc/skel/.config/micro /root/.config/micro /home/kali/.config/micro </dev/null
+        for target_dir in /etc/skel/.config/micro /root/.config/micro; do
+            as_root incus file push --uid 0 --gid 0 --mode 0644 \
+                "$ROOT_DIR/configs/micro/settings.json" "${inst}${target_dir}/settings.json" </dev/null
+        done
+        if as_root incus exec "$inst" -- id kali </dev/null >/dev/null 2>&1; then
+            as_root incus file push --uid 1000 --gid 1000 --mode 0644 \
+                "$ROOT_DIR/configs/micro/settings.json" "${inst}/home/kali/.config/micro/settings.json" </dev/null
+            as_root incus exec "$inst" -- chown -R kali:kali /home/kali/.config </dev/null
+        fi
+    fi
 }
 
 FF_XPI_CACHE=""

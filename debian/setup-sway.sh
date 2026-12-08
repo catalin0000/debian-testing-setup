@@ -156,7 +156,7 @@ if [[ -n "$ACTIVE_IFACE" ]]; then
 fi
 
 log "Deploying Sway, Waybar, Wofi, Alacritty, Mako, and Swaylock configs..."
-for dir in sway waybar wofi alacritty mako swaylock swappy environment.d gtk-3.0; do
+for dir in sway waybar wofi alacritty mako swaylock swappy micro environment.d gtk-3.0; do
     as_user "mkdir -p '$TARGET_HOME/.config/$dir'"
 done
 
@@ -170,7 +170,8 @@ for pair in \
     "alacritty/alacritty.toml:alacritty/alacritty.toml" \
     "mako/config:mako/config" \
     "swaylock/config:swaylock/config" \
-    "swappy/config:swappy/config"; do
+    "swappy/config:swappy/config" \
+    "micro/settings.json:micro/settings.json"; do
     src="$SCRIPT_DIR/configs/${pair%%:*}"
     dst="$TARGET_HOME/.config/${pair##*:}"
     as_root install -m 0644 -o "$TARGET_UID" -g "$TARGET_GID" "$src" "$dst"

@@ -28,8 +28,9 @@ usage() {
 Usage: container <command> [args]
 
 Commands:
-  new <name> [--vm] [--bridge] [--no-shell]  Clone CoW instance & open shell
+  new <name> [--vm] [--bridge] [--no-shell] [--no-ssh]  Clone CoW instance & open shell
   [shell] <name> [--root]            Open interactive shell (starts if stopped)
+  sync-ssh <name>                    Copy host ~/.ssh keys & config to container user's ~/.ssh
   gui <name> [cmd...]                Run GUI app via waypipe (default: firefox-esr)
   gui <name> --permanent|--off|--status  Persistent waypipe session (run GUI apps from shell)
   bridge <name> on|off               Toggle lan-bridge (creates/removes host br0 on-demand)
@@ -187,19 +188,125 @@ attach_work_dir() {
     fi
 }
 
+sync_ssh_to_container() {
+    local name="$1"
+    local host_user="${SUDO_USER:-$USER}"
+    local host_home=""
+    if [[ -n "$host_user" && "$host_user" != "root" ]]; then
+        host_home="$(getent passwd "$host_user" 2>/dev/null | cut -d: -f6 || true)"
+    fi
+    [[ -n "$host_home" ]] || host_home="$HOME"
+
+    local src_ssh="${host_home}/.ssh"
+    [[ -d "$src_ssh" ]] || return 0
+
+    local c_home c_uid c_gid
+    if incus_ni exec "$name" -- id "$CONTAINER_USER" >/dev/null 2>&1; then
+        c_home="$(incus_ni exec "$name" -- getent passwd "$CONTAINER_USER" | cut -d: -f6)"
+        c_uid="$(incus_ni exec "$name" -- id -u "$CONTAINER_USER")"
+        c_gid="$(incus_ni exec "$name" -- id -g "$CONTAINER_USER")"
+    else
+        return 0
+    fi
+    [[ -n "$c_home" ]] || return 0
+
+    local files_to_copy=()
+    add_ssh_file() {
+        local p="$1" item
+        [[ -f "$p" && ! -S "$p" ]] || return 0
+        for item in "${files_to_copy[@]+"${files_to_copy[@]}"}"; do
+            [[ "$item" == "$p" ]] && return 0
+        done
+        files_to_copy+=("$p")
+    }
+
+    add_ssh_file "${src_ssh}/config"
+
+    local f
+    shopt -s nullglob
+    for f in "${src_ssh}"/id_*; do
+        add_ssh_file "$f"
+    done
+    shopt -u nullglob
+
+    if [[ -r "${src_ssh}/config" ]]; then
+        local idline idpath
+        while IFS= read -r idline; do
+            idpath="${idline/#\~/$host_home}"
+            [[ "$idpath" == "${src_ssh}/"* ]] || continue
+            add_ssh_file "$idpath"
+            add_ssh_file "${idpath}.pub"
+        done < <(awk 'BEGIN{IGNORECASE=1} /^[[:space:]]*IdentityFile[[:space:]]+/ {sub(/^[[:space:]]*IdentityFile[[:space:]]+/, ""); gsub(/["\r]/, ""); print}' "${src_ssh}/config" || true)
+    fi
+
+    [[ ${#files_to_copy[@]} -gt 0 || -d "${src_ssh}/config.d" ]] || return 0
+
+    incus_ni exec "$name" -- mkdir -p "${c_home}/.ssh"
+    incus_ni exec "$name" -- chmod 0700 "${c_home}/.ssh"
+    incus_ni exec "$name" -- chown "${c_uid}:${c_gid}" "${c_home}/.ssh"
+
+    local rel mode tmp_cfg=""
+    for f in "${files_to_copy[@]+"${files_to_copy[@]}"}"; do
+        rel="${f#"${src_ssh}/"}"
+        if [[ "$rel" == */* ]]; then
+            incus_ni exec "$name" -- mkdir -p "${c_home}/.ssh/$(dirname "$rel")"
+            incus_ni exec "$name" -- chmod 0700 "${c_home}/.ssh/$(dirname "$rel")"
+            incus_ni exec "$name" -- chown "${c_uid}:${c_gid}" "${c_home}/.ssh/$(dirname "$rel")"
+        fi
+        if [[ "$rel" == *.pub ]]; then
+            mode="0644"
+        else
+            mode="0600"
+        fi
+        if [[ "$rel" == "config" ]]; then
+            tmp_cfg="$(mktemp)"
+            sed "s|${host_home}/.ssh/|~/.ssh/|g" "$f" > "$tmp_cfg"
+            incus_ni file push --uid "$c_uid" --gid "$c_gid" --mode "$mode" "$tmp_cfg" "${name}${c_home}/.ssh/config"
+            rm -f "$tmp_cfg"
+        else
+            incus_ni file push --uid "$c_uid" --gid "$c_gid" --mode "$mode" "$f" "${name}${c_home}/.ssh/${rel}"
+        fi
+    done
+
+    if [[ -d "${src_ssh}/config.d" ]]; then
+        incus_ni exec "$name" -- mkdir -p "${c_home}/.ssh/config.d"
+        incus_ni exec "$name" -- chmod 0700 "${c_home}/.ssh/config.d"
+        incus_ni exec "$name" -- chown "${c_uid}:${c_gid}" "${c_home}/.ssh/config.d"
+        shopt -s nullglob
+        for f in "${src_ssh}"/config.d/*; do
+            [[ -f "$f" ]] || continue
+            base="$(basename "$f")"
+            tmp_cfg="$(mktemp)"
+            sed "s|${host_home}/.ssh/|~/.ssh/|g" "$f" > "$tmp_cfg"
+            incus_ni file push --uid "$c_uid" --gid "$c_gid" --mode 0600 "$tmp_cfg" "${name}${c_home}/.ssh/config.d/${base}"
+            rm -f "$tmp_cfg"
+        done
+        shopt -u nullglob
+    fi
+    info "Synced SSH keys & config from ${src_ssh} -> ${name}:${c_home}/.ssh"
+}
+
+cmd_sync_ssh() {
+    local name="${1:-}"
+    [[ -n "$name" ]] || die "Usage: container sync-ssh <name>"
+    ensure_running "$name"
+    sync_ssh_to_container "$name"
+}
+
 cmd_new() {
-    local name="" use_vm=0 use_bridge=0 no_shell=0
+    local name="" use_vm=0 use_bridge=0 no_shell=0 no_ssh=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --vm) use_vm=1 ;;
             --bridge) use_bridge=1 ;;
             --no-shell) no_shell=1 ;;
+            --no-ssh) no_ssh=1 ;;
             -*) die "Unknown flag: $1" ;;
             *) [[ -z "$name" ]] && name="$1" || die "Unexpected argument: $1" ;;
         esac
         shift
     done
-    [[ -n "$name" ]] || die "Usage: container new <name> [--vm] [--bridge] [--no-shell]"
+    [[ -n "$name" ]] || die "Usage: container new <name> [--vm] [--bridge] [--no-shell] [--no-ssh]"
 
     if incus_ni info "$name" >/dev/null 2>&1; then
         die "Instance '$name' already exists."
@@ -233,14 +340,17 @@ cmd_new() {
     attach_work_dir "$name" "$use_vm"
     incus_ni start "$name"
     info "$name is running ($( [[ "$use_bridge" -eq 1 ]] && echo "lan-bridge" || echo "NAT" ); workspace: ${WORK_ROOT}/${name})."
+    if [[ "$use_vm" -eq 1 ]]; then
+        info "Waiting for VM agent..."
+        for _ in $(seq 1 20); do
+            incus_ni exec "$name" -- true 2>/dev/null && break
+            sleep 1
+        done
+    fi
+    if [[ "$no_ssh" -eq 0 ]]; then
+        sync_ssh_to_container "$name"
+    fi
     if [[ "$no_shell" -eq 0 ]]; then
-        if [[ "$use_vm" -eq 1 ]]; then
-            info "Waiting for VM agent..."
-            for _ in $(seq 1 20); do
-                incus_ni exec "$name" -- true 2>/dev/null && break
-                sleep 1
-            done
-        fi
         cmd_shell "$name"
     fi
 }
@@ -862,6 +972,7 @@ main() {
     case "$cmd" in
         new)           cmd_new "$@" ;;
         shell)         cmd_shell "$@" ;;
+        sync-ssh)      cmd_sync_ssh "$@" ;;
         gui)           cmd_gui "$@" ;;
         bridge)        cmd_bridge "$@" ;;
         host-bridge)   cmd_host_bridge "$@" ;;
